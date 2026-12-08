@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Akuaba Doll – Tap to Place</title>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; font-family: Arial, sans-serif; overflow: hidden; }
+  video, canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+  video { object-fit: cover; }
+  #start { position: fixed; inset: 0; z-index: 10; background: #f4f4f4; color: #222; text-align: center; padding: 24px; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 14px; }
+  button { background: #ff8800; color: #fff; border: 0; border-radius: 24px; padding: 14px 26px; font-size: 18px; }
+  #hint { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 14px); left: 12px; right: 12px; z-index: 5; text-align: center; color: #fff; background: rgba(0,0,0,.55); border-radius: 12px; padding: 10px; font-size: 15px; }
+  #panel { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; background: rgba(0,0,0,.6); color: #fff; padding: 10px 16px calc(env(safe-area-inset-bottom, 0px) + 10px); display: none; }
+  #panel label { display: flex; align-items: center; gap: 10px; font-size: 14px; margin: 6px 0; }
+  #panel label span { width: 70px; }
+  #panel input { flex: 1; }
+  #panel button { padding: 8px 18px; font-size: 15px; margin-top: 6px; }
+  small { color: #666; font-size: 12px; max-width: 320px; }
+</style>
+</head>
+<body>
+<div id="start">
+  <h2 style="margin:0">Akuaba Doll (Ghana)</h2>
+  <p style="margin:0;max-width:320px">Allow the camera and motion access. Point at your table, then tap where the doll should stand.</p>
+  <button id="go">Start AR</button>
+  <small id="err"></small>
+  <small>Model: “Akuaba Fertility Doll Ghana” by Världskulturmuseerna, Sketchfab, CC BY.</small>
+</div>
+<video id="cam" playsinline muted autoplay></video>
+<div id="hint" hidden>Point at the table, then tap where the doll should stand.</div>
+<div id="panel">
+  <label><span>Size</span><input id="size" type="range" min="0.5" max="3" step="0.05" value="1"></label>
+  <label><span>Distance</span><input id="dist" type="range" min="0.3" max="4" step="0.05" value="1"></label>
+  <label><span>Up / Down</span><input id="up" type="range" min="-0.5" max="0.5" step="0.01" value="0"></label>
+  <label><span>Turn</span><input id="turn" type="range" min="-180" max="180" step="1" value="0"></label>
+  <button id="reset">Place again</button>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const $ = id => document.getElementById(id);
+const CAM_H = 0.5; // assumed height of the phone above the table (metres)
+
+$('go').onclick = async () => {
+  $('err').textContent = '';
+  try {
+    if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) {
+      const r = await DeviceOrientationEvent.requestPermission();
+      if (r !== 'granted') throw new Error('Motion access was not allowed.');
+    }
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+    $('cam').srcObject = stream;
+    await $('cam').play();
+    $('start').style.display = 'none';
+    $('hint').hidden = false;
+    run();
+  } catch (e) {
+    $('err').textContent = 'Could not start: ' + e.message + ' (use Safari, over https)';
+  }
+};
+
+function run() {
+  const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.setClearColor(0x000000, 0);
+  document.body.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.05, 50);
+  scene.add(new THREE.AmbientLight(0xffffff, 1.2));
+
+  const holder = new THREE.Group();   // placed position + turn
+  const sizer = new THREE.Group();    // size
+  holder.add(sizer);
+  holder.visible = false;
+  scene.add(holder);
+
+  // soft round shadow under the doll
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d').createRadialGradient(64, 64, 4, 64, 64, 62);
+  g.addColorStop(0, 'rgba(0,0,0,.55)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+  const cx = c.getContext('2d'); cx.fillStyle = g; cx.fillRect(0, 0, 128, 128);
+  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.3),
+    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }));
+  shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.001;
+  sizer.add(shadow);
+
+  new GLTFLoader().load('doll.glb', gltf => sizer.add(gltf.scene),
+    undefined, () => { $('hint').textContent = 'Could not load doll.glb'; });
+
+  // phone orientation -> camera rotation
+  const target = new THREE.Quaternion(), euler = new THREE.Euler(),
+        q1 = new THREE.Quaternion(-Math.SQRT1_2, 0, 0, Math.SQRT1_2),
+        q0 = new THREE.Quaternion(), zee = new THREE.Vector3(0, 0, 1);
+  let hasData = false;
+  addEventListener('deviceorientation', e => {
+    if (e.alpha === null) return;
+    const rad = THREE.MathUtils.degToRad;
+    const orient = rad((screen.orientation && screen.orientation.angle) || window.orientation || 0);
+    euler.set(rad(e.beta), rad(e.alpha), -rad(e.gamma), 'YXZ');
+    target.setFromEuler(euler).multiply(q1).multiply(q0.setFromAxisAngle(zee, -orient));
+    hasData = true;
+  });
+
+  // placement state
+  let dir = new THREE.Vector2(0, -1), dist = 1;
+  const apply = () => {
+    holder.position.set(dir.x * dist, -CAM_H + parseFloat($('up').value), dir.y * dist);
+    holder.rotation.y = Math.atan2(-dir.x, -dir.y) + THREE.MathUtils.degToRad(parseFloat($('turn').value));
+    sizer.scale.setScalar(parseFloat($('size').value));
+  };
+  ['size', 'dist', 'up', 'turn'].forEach(id => $(id).oninput = () => {
+    if (id === 'dist') dist = parseFloat($('dist').value);
+    apply();
+  });
+
+  renderer.domElement.addEventListener('pointerup', e => {
+    camera.updateMatrixWorld();
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), camera);
+    const d = ray.ray.direction;
+    let x, z;
+    if (d.y < -0.05) { const t = -CAM_H / d.y; x = d.x * t; z = d.z * t; }
+    else { const h = Math.hypot(d.x, d.z) || 1; x = d.x / h * 1.2; z = d.z / h * 1.2; }
+    dist = Math.min(Math.max(Math.hypot(x, z), 0.3), 4);
+    dir.set(x / (Math.hypot(x, z) || 1), z / (Math.hypot(x, z) || 1));
+    $('dist').value = dist; $('up').value = 0; $('turn').value = 0; $('size').value = 1;
+    apply();
+    holder.visible = true;
+    $('hint').hidden = true;
+    $('panel').style.display = 'block';
+  });
+
+  $('reset').onclick = () => {
+    holder.visible = false;
+    $('panel').style.display = 'none';
+    $('hint').hidden = false;
+  };
+
+  addEventListener('resize', () => {
+    renderer.setSize(innerWidth, innerHeight);
+    camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  });
+
+  renderer.setAnimationLoop(() => {
+    if (hasData) camera.quaternion.slerp(target, 0.4);
+    renderer.render(scene, camera);
+  });
+}
+</script>
+</body>
+</html>
