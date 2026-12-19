@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Akuaba Doll - Marker AR</title>
+<script src="lib/aframe.min.js"></script>
+<script src="lib/aframe-ar.js"></script>
+<style>
+  html { background: #000; }
+  body { background: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; font-family: Arial, sans-serif; touch-action: none; -webkit-user-select: none; user-select: none; }
+  #hint { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 12px); left: 12px; right: 12px; z-index: 10; text-align: center;
+    color: #fff; background: rgba(0,0,0,.6); border-radius: 12px; padding: 10px; font-size: 15px; pointer-events: none; }
+  #hint.found { background: rgba(0,120,40,.7); }
+  #bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: flex; justify-content: center; align-items: center; gap: 12px;
+    padding: 10px 12px calc(env(safe-area-inset-bottom, 0px) + 12px); background: rgba(0,0,0,.55); }
+  #bar button { background: #ff8800; color: #fff; border: 0; border-radius: 22px; min-width: 56px; height: 44px; font-size: 22px; padding: 0 16px; }
+  #bar span { color: #fff; font-size: 13px; }
+  #bar a { color: #fff; font-size: 13px; margin-left: 6px; }
+  .arjs-loader { background: rgba(0,0,0,.85); }
+  video { object-fit: cover; }
+</style>
+</head>
+<body>
+<div id="hint">Allow the camera, then point it at the printed marker.</div>
+
+<a-scene embedded vr-mode-ui="enabled: false" renderer="alpha: true; antialias: true"
+  arjs="sourceType: webcam; trackingMethod: best; detectionMode: mono_and_matrix; matrixCodeType: 3x3; debugUIEnabled: false; cameraParametersUrl: lib/camera_para.dat; maxDetectionRate: 60;">
+  <a-marker id="marker" type="barcode" value="20" smooth="true" smoothCount="8" smoothTolerance="0.01" smoothThreshold="4">
+    <!-- 1 unit = the width of the printed black square. Scale is set in the script below. -->
+    <a-entity id="spin"><a-entity id="doll" gltf-model="url(doll.glb)"></a-entity></a-entity>
+  </a-marker>
+  <a-entity camera></a-entity>
+</a-scene>
+
+<div id="bar">
+  <button id="smaller" aria-label="Smaller">&minus;</button>
+  <button id="bigger" aria-label="Bigger">+</button>
+  <button id="turn" aria-label="Turn">&#8635;</button>
+  <span id="pct">100%</span>
+  <a href="index.html">Back</a>
+</div>
+
+<script>
+  // Marker size in cm (the black square). Default 15. Use  marker.html?size=12  if you print it smaller.
+  const markerCm = parseFloat(new URLSearchParams(location.search).get('size')) || 15;
+  const DOLL_M = 1;                         // glb is in metres
+  const base = DOLL_M / (markerCm / 100);   // makes the doll real-size on the table
+  let k = 1, yaw = 0;
+  const doll = document.getElementById('doll'), spin = document.getElementById('spin');
+  const pct = document.getElementById('pct');
+  function apply() {
+    const s = base * k;
+    doll.setAttribute('scale', `${s} ${s} ${s}`);
+    spin.setAttribute('rotation', `0 ${yaw} 0`);
+    pct.textContent = Math.round(k * 100) + '%';
+  }
+  const clamp = (v) => Math.min(Math.max(v, 0.2), 6);
+  document.getElementById('bigger').onclick = () => { k = clamp(k * 1.15); apply(); };
+  document.getElementById('smaller').onclick = () => { k = clamp(k / 1.15); apply(); };
+  document.getElementById('turn').onclick = () => { yaw = (yaw + 45) % 360; apply(); };
+  apply();
+
+  // pinch with two fingers to resize
+  let d0 = null, k0 = 1;
+  const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  addEventListener('touchstart', (e) => { if (e.touches.length === 2) { d0 = dist(e.touches); k0 = k; } }, { passive: false });
+  addEventListener('touchmove', (e) => {
+    if (e.touches.length === 2 && d0) { e.preventDefault(); k = clamp(k0 * dist(e.touches) / d0); apply(); }
+  }, { passive: false });
+  addEventListener('touchend', (e) => { if (e.touches.length < 2) d0 = null; });
+  document.addEventListener('gesturestart', (e) => e.preventDefault());
+
+  const hint = document.getElementById('hint');
+  const marker = document.getElementById('marker');
+  marker.addEventListener('markerFound', () => { hint.textContent = 'Marker found. Walk around the table to look at the doll.'; hint.classList.add('found'); });
+  marker.addEventListener('markerLost', () => { hint.textContent = 'Marker lost. Point the camera back at the printed marker.'; hint.classList.remove('found'); });
+  doll.addEventListener('model-error', () => { hint.textContent = 'Could not load doll.glb. Check it is uploaded next to this page.'; });
+  addEventListener('camera-error', () => { hint.textContent = 'Camera blocked. Allow camera access for this site in Safari settings, then reload.'; });
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) hint.textContent = 'This browser cannot use the camera. On iPhone open this page in Safari.';
+</script>
+</body>
+</html>
