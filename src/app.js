@@ -67,45 +67,55 @@ function refreshHome() {
 }
 
 /* ---------- step 1: trigger ---------- */
-function quality(canvas) {
-  const w = 128, h = Math.max(16, Math.round(128 * canvas.height / canvas.width));
-  const c = document.createElement('canvas'); c.width = w; c.height = h;
-  const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(canvas, 0, 0, w, h);
-  const d = x.getImageData(0, 0, w, h).data, g = new Float32Array(w * h);
-  let sum = 0;
-  for (let i = 0; i < w * h; i++) { g[i] = 0.3 * d[i * 4] + 0.59 * d[i * 4 + 1] + 0.11 * d[i * 4 + 2]; sum += g[i]; }
-  const mean = sum / (w * h); let v = 0, strong = 0;
-  for (let i = 0; i < w * h; i++) v += (g[i] - mean) * (g[i] - mean);
-  for (let yy = 1; yy < h - 1; yy++) for (let xx = 1; xx < w - 1; xx++) {
-    const i = yy * w + xx;
-    if (Math.abs(g[i + 1] - g[i - 1]) + Math.abs(g[i + w] - g[i - w]) > 60) strong++;
-  }
-  return { std: Math.sqrt(v / (w * h)), strong: strong / (w * h) };
+// Grayscale + stretch contrast so washed-out photos give the tracker more to work with
+function enhance(src) {
+  const c = document.createElement('canvas'); c.width = src.width; c.height = src.height;
+  const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(src, 0, 0);
+  const id = x.getImageData(0, 0, c.width, c.height), d = id.data, n = c.width * c.height;
+  const g = new Uint8Array(n), h = new Uint32Array(256);
+  for (let i = 0; i < n; i++) { g[i] = (0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]) | 0; h[g[i]]++; }
+  let acc = 0, lo = 0, hi = 255;
+  for (let i = 0; i < 256; i++) { acc += h[i]; if (acc >= n * 0.01) { lo = i; break; } }
+  acc = 0;
+  for (let i = 255; i >= 0; i--) { acc += h[i]; if (acc >= n * 0.01) { hi = i; break; } }
+  const k = 255 / Math.max(24, hi - lo);
+  for (let i = 0; i < n; i++) { const v = Math.max(0, Math.min(255, (g[i] - lo) * k)); d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255; }
+  x.putImageData(id, 0, 0);
+  return c;
+}
+// How many trackable details did the compiler find?
+function scoreTarget(comp) {
+  const d = comp.data[0];
+  const match = d.matchingData.reduce((a, m) => a + m.maximaPoints.length + m.minimaPoints.length, 0);
+  const track = d.trackingData.reduce((a, t) => a + (t.points ? t.points.length : 0), 0);
+  const level = track >= 45 && match >= 1800 ? 'good' : track >= 20 && match >= 700 ? 'fair' : 'weak';
+  return { match, track, level };
 }
 
 async function useTriggerCanvas(src) {
   // shrink big photos so compiling is quick on a phone
-  const max = 900, s = Math.min(1, max / Math.max(src.width, src.height));
-  const cv = document.createElement('canvas');
-  cv.width = Math.round(src.width * s); cv.height = Math.round(src.height * s);
-  cv.getContext('2d').drawImage(src, 0, 0, cv.width, cv.height);
+  const max = 1000, s = Math.min(1, max / Math.max(src.width, src.height));
+  const raw = document.createElement('canvas');
+  raw.width = Math.round(src.width * s); raw.height = Math.round(src.height * s);
+  raw.getContext('2d').drawImage(src, 0, 0, raw.width, raw.height);
+  const cv = enhance(raw);
 
-  const q = quality(cv);
-  const weak = q.strong < 0.04 || q.std < 30;
   $('busy').hidden = false; $('busyText').textContent = 'Preparing your trigger…'; $('busyBar').style.width = '0%';
   await new Promise((r) => setTimeout(r, 60));
   try {
     const comp = new Compiler();
     await comp.compileImageTargets([cv], (p) => { $('busyBar').style.width = Math.round(p) + '%'; $('busyText').textContent = 'Preparing your trigger… ' + Math.round(p) + '%'; });
+    const sc = scoreTarget(comp);
     const mind = comp.exportData();
-    const th = document.createElement('canvas'); const ts = 160 / Math.max(cv.width, cv.height);
-    th.width = Math.round(cv.width * ts); th.height = Math.round(cv.height * ts);
-    th.getContext('2d').drawImage(cv, 0, 0, th.width, th.height);
-    trigger = { mind, thumb: th.toDataURL('image/jpeg', 0.8), aspect: cv.height / cv.width };
+    const th = document.createElement('canvas'); const ts = 160 / Math.max(raw.width, raw.height);
+    th.width = Math.round(raw.width * ts); th.height = Math.round(raw.height * ts);
+    th.getContext('2d').drawImage(raw, 0, 0, th.width, th.height);
+    trigger = { mind, thumb: th.toDataURL('image/jpeg', 0.8), aspect: raw.height / raw.width, level: sc.level };
     const ok = await kvSet('trigger', trigger);
-    msg('trigMsg', weak
-      ? 'Saved, but this image has few details, so tracking may be shaky. A busy picture with lots of corners and contrast (a drawing, a map, a photo of a crowd or a pattern) works much better.'
-      : 'Trigger ready.' + (ok ? '' : ' (Could not save for next time on this browser.)'), weak ? 'warn' : 'ok');
+    const saveNote = ok ? '' : ' (Could not save for next time on this browser.)';
+    if (sc.level === 'good') msg('trigMsg', 'Trigger ready. Detail: good.' + saveNote, 'ok');
+    else if (sc.level === 'fair') msg('trigMsg', 'Trigger saved. Detail: fair. It should work, but a busier picture will be steadier.' + saveNote, 'warn');
+    else msg('trigMsg', 'Saved, but this image has very few details, so tracking will be shaky or may fail. Use a busy picture with lots of corners and texture (a drawing, a map, a pattern, a crowded photo).' + saveNote, 'warn');
   } catch (e) {
     console.error(e);
     msg('trigMsg', 'Could not use this image. Try a different, more detailed picture.', 'err');
@@ -240,42 +250,133 @@ $('btnPreview').onclick = openPreview;
 $('pvBack').onclick = closePreview;
 
 /* ---------- AR ---------- */
+// Tuning knobs. (In debug mode they can be set from the address bar for testing.)
+const CFG = { minCF: 0.001, beta: 1000, miss: 6, warm: 4, alpha: 0.15, pr: 1.5 };
+const DEBUG = /[?&]debug\b/.test(location.search);
+if (DEBUG) { const q = new URLSearchParams(location.search); Object.keys(CFG).forEach((k) => { if (q.has(k)) CFG[k] = parseFloat(q.get(k)); }); }
+
+// Phone rotation from the motion sensors. Used to keep the model in place while the trigger is out of view.
+const gyro = { q: new THREE.Quaternion(), ok: false, w: 0, t: 0 };
+const _e = new THREE.Euler(), _q1 = new THREE.Quaternion(-Math.SQRT1_2, 0, 0, Math.SQRT1_2), _q0 = new THREE.Quaternion(), _z = new THREE.Vector3(0, 0, 1), _prev = new THREE.Quaternion();
+function onOrient(e) {
+  if (e.alpha === null || e.alpha === undefined) return;
+  const r = THREE.MathUtils.degToRad, orient = r((screen.orientation && screen.orientation.angle) || window.orientation || 0);
+  _prev.copy(gyro.q);
+  _e.set(r(e.beta), r(e.alpha), -r(e.gamma), 'YXZ');
+  gyro.q.setFromEuler(_e).multiply(_q1).multiply(_q0.setFromAxisAngle(_z, -orient));
+  const now = performance.now();
+  if (gyro.ok && gyro.t) gyro.w = 2 * Math.acos(Math.min(1, Math.abs(_prev.dot(gyro.q)))) / (Math.max(1, now - gyro.t) / 1000);
+  gyro.t = now; gyro.ok = true;
+}
+async function askMotion() {            // must be called straight from the tap (iOS rule)
+  try {
+    if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) {
+      if ((await DeviceOrientationEvent.requestPermission()) !== 'granted') return false;
+    }
+    gyro.ok = false; gyro.t = 0; gyro.w = 0;
+    addEventListener('deviceorientation', onOrient);
+    return true;
+  } catch (e) { return false; }
+}
+
 let ar = null;
 const clamp = (v) => Math.min(Math.max(v, 0.1), 8);
 async function openAR() {
+  const motionP = askMotion();
   show('ar');
-  const hint = $('arHint'); hint.classList.remove('found'); hint.textContent = 'Starting camera…';
+  const hint = $('arHint');
+  const setHint = (text, cls) => { hint.textContent = text; hint.classList.remove('found', 'held'); if (cls) hint.classList.add(cls); };
+  setHint('Starting camera…');
   const box = $('arBox'); box.innerHTML = '';
   let k = 1, yaw = 0, mindar = null, url = null;
   const holder = new THREE.Group();
   const spin = new THREE.Group(); holder.add(spin);
   const apply = () => { holder.scale.setScalar(k); spin.rotation.y = THREE.MathUtils.degToRad(yaw); $('arPct').textContent = Math.round(k * 100) + '%'; };
+
+  // ask the camera for a sharper picture: it helps the tracker (restored right after start)
+  const gum = navigator.mediaDevices && navigator.mediaDevices.getUserMedia ? navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices) : null;
+  if (gum) navigator.mediaDevices.getUserMedia = (c) => gum(c && c.video && typeof c.video === 'object'
+    ? { ...c, video: { ...c.video, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } } } : c);
   try {
+    const hasMotion = await motionP;
     url = URL.createObjectURL(new Blob([trigger.mind]));
-    mindar = new MindARThree({ container: box, imageTargetSrc: url, uiLoading: 'no', uiScanning: 'no', uiError: 'no', maxTrack: 1, missTolerance: 10, warmupTolerance: 4 });
+    mindar = new MindARThree({ container: box, imageTargetSrc: url, uiLoading: 'no', uiScanning: 'no', uiError: 'no', maxTrack: 1,
+      filterMinCF: CFG.minCF, filterBeta: CFG.beta, missTolerance: CFG.miss, warmupTolerance: CFG.warm });
     const { renderer, scene, camera } = mindar;
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.setPixelRatio(Math.min(devicePixelRatio, CFG.pr));
     addLights(scene);
-    const anchor = mindar.addAnchor(0);
+    const anchor = mindar.addAnchor(0);     // used for tracking only; the model lives in `world` so it can stay put when the trigger is lost
+    const world = new THREE.Group(); world.visible = false; scene.add(world); world.add(holder);
     const m = await buildModel(model.buf);
-    m.rotation.x = Math.PI / 2;            // model "up" points out of the trigger, toward you
-    spin.add(m); anchor.group.add(holder);
-    anchor.onTargetFound = () => { hint.textContent = 'Trigger found. Walk around to look at the model.'; hint.classList.add('found'); };
-    anchor.onTargetLost = () => { hint.textContent = 'Trigger lost. Point the camera back at it.'; hint.classList.remove('found'); };
+    m.rotation.x = Math.PI / 2;             // model "up" points out of the trigger, toward you
+    spin.add(m);
     apply();
+
+    const tp = new THREE.Vector3(), tq = new THREE.Quaternion(), ts = new THREE.Vector3();
+    const rawP = new THREE.Vector3(), rawQ = new THREE.Quaternion(), rawS = new THREE.Vector3(), lastG = new THREE.Quaternion(), dq = new THREE.Quaternion();
+    let have = false, first = true, mode = 'none', shown = '', reacq = 0, t0 = performance.now();
+    const samples = DEBUG ? (window.__samples = []) : null;
+    const update = () => {
+      let now = 'none';
+      if (anchor.visible) {
+        anchor.group.matrix.decompose(rawP, rawQ, rawS);
+        lastG.copy(gyro.q); have = true; now = 'tracked';
+        tp.copy(rawP); tq.copy(rawQ); ts.copy(rawS);
+      } else if (have && hasMotion && gyro.ok && performance.now() - gyro.t < 1000) {
+        // trigger out of view: turn the last known pose opposite to how the phone has turned
+        dq.copy(gyro.q).invert().multiply(lastG);
+        tp.copy(rawP).applyQuaternion(dq); tq.copy(dq).multiply(rawQ); ts.copy(rawS); now = 'held';
+      }
+      if (now === 'none') { world.visible = false; first = true; }
+      else {
+        world.visible = true;
+        if (first) { world.position.copy(tp); world.quaternion.copy(tq); world.scale.copy(ts); first = false; }
+        else {
+          let a;
+          if (now === 'held') a = 0.7;
+          else {
+            // steady when the phone is still, quick when it moves
+            const w = hasMotion && gyro.ok ? gyro.w : 1;
+            a = CFG.alpha + w * 0.9;
+            a = Math.max(a, tp.distanceTo(world.position) / (rawS.x || 1) * 25);
+            if (mode === 'held') reacq = 10;
+            if (reacq > 0) { reacq--; a = Math.min(a, 0.35); }
+            a = Math.min(1, a);
+          }
+          world.position.lerp(tp, a); world.quaternion.slerp(tq, a); world.scale.copy(ts);
+        }
+      }
+      if (samples && now === 'tracked' && samples.length < 600) samples.push([rawP.x, rawP.y, rawP.z, world.position.x, world.position.y, world.position.z, rawS.x]);
+      mode = now;
+      if (now !== shown) {
+        shown = now;
+        if (now === 'tracked') setHint('Trigger found. Walk around to look at the model.', 'found');
+        else if (now === 'held') setHint('Trigger out of view. The model is held in place. Point the camera back at the trigger.', 'held');
+        else if (have) setHint('Trigger lost. Point the camera back at it.');
+      }
+      if (!have && performance.now() - t0 > 10000 && shown !== 'tips') {
+        shown = 'tips'; setHint('Not found yet. Hold the phone 20 to 40 cm away, keep the trigger flat and well lit, and fill most of the screen with it.');
+      }
+    };
+
     await mindar.start();
-    hint.textContent = 'Point the camera at your trigger.';
-    renderer.setAnimationLoop(() => renderer.render(scene, camera));
-    ar = { mindar, url, bump: (f) => { k = clamp(k * f); apply(); }, set: (v) => { k = clamp(v); apply(); }, get k() { return k; }, turn: () => { yaw = (yaw + 45) % 360; apply(); } };
+    if (gum) navigator.mediaDevices.getUserMedia = gum;
+    setHint('Point the camera at your trigger.');
+    renderer.setAnimationLoop(() => { update(); renderer.render(scene, camera); });
+    ar = { mindar, url, bump: (f) => { k = clamp(k * f); apply(); }, set: (v) => { k = clamp(v); apply(); }, get k() { return k; }, turn: () => { yaw = (yaw + 45) % 360; apply(); },
+      dbg: () => ({ mode, have, gyro: gyro.ok, visible: world.visible, pos: world.position.toArray(), quat: world.quaternion.toArray() }) };
+    if (DEBUG) window.__ar = ar;
   } catch (e) {
     console.error(e);
-    hint.textContent = /denied|permission|NotAllowed/i.test(String(e && (e.name || e.message || e)))
+    if (gum) navigator.mediaDevices.getUserMedia = gum;
+    setHint(/denied|permission|NotAllowed/i.test(String(e && (e.name || e.message || e)))
       ? 'Camera blocked. Allow camera access for this site (in Safari settings), then try again.'
-      : 'Could not start AR on this device. Make sure the page is opened with https.';
-    ar = { mindar, url, bump() {}, set() {}, turn() {}, k: 1 };
+      : 'Could not start AR on this device. Make sure the page is opened with https.');
+    ar = { mindar, url, bump() {}, set() {}, turn() {}, k: 1, dbg: () => ({}) };
   }
 }
 function closeAR() {
+  removeEventListener('deviceorientation', onOrient); gyro.ok = false;
   if (ar) {
     try { ar.mindar && ar.mindar.renderer.setAnimationLoop(null); ar.mindar && ar.mindar.stop(); } catch (e) {}
     if (ar.url) URL.revokeObjectURL(ar.url);
@@ -283,6 +384,8 @@ function closeAR() {
   }
   $('arBox').innerHTML = ''; show('home');
 }
+// free the camera if the user leaves the page or switches app
+document.addEventListener('visibilitychange', () => { if (document.hidden && ar) closeAR(); });
 $('btnAR').onclick = openAR;
 $('arBack').onclick = closeAR;
 $('arBigger').onclick = () => ar && ar.bump(1.15);

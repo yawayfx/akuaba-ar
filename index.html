@@ -43,6 +43,7 @@
     border: 3px solid #fff; border-radius: 10px; box-shadow: 0 0 0 100vmax rgba(0,0,0,.55); }
   .top { position: absolute; left: 12px; right: 12px; top: calc(env(safe-area-inset-top, 0px) + 12px); text-align: center; color: #fff; background: rgba(0,0,0,.6); border-radius: 12px; padding: 10px; font-size: 15px; z-index: 5; pointer-events: none; }
   .top.found { background: rgba(0,120,40,.75); }
+  .top.held { background: rgba(0,80,160,.8); }
   .bar { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; display: flex; justify-content: center; align-items: center; gap: 12px; padding: 12px 12px calc(env(safe-area-inset-bottom, 0px) + 14px); background: rgba(0,0,0,.55); }
   .bar button { min-width: 56px; height: 46px; padding: 0 18px; font-size: 22px; }
   .bar button.txt { font-size: 16px; }
@@ -75,7 +76,7 @@
     <p class="note" id="trigMsg"></p>
     <details><summary>What makes a good trigger?</summary>
       <p>A busy picture with lots of detail and strong contrast: a drawing, a pattern, a map, a poster. Plain logos, smooth gradients and blank pages do not work.</p>
-      <p>Print it (or show it on another screen), keep it flat, and fill the guide frame when you scan it. Choosing the original image file is even more accurate than scanning.</p>
+      <p>Print it (or show it on another screen), keep it flat, and fill the guide frame when you scan it. Choosing the original image file is even more accurate than scanning. The app tells you how much detail it found.</p>
     </details>
   </div>
 
