@@ -1,81 +1,131 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<script>
+  // private link for the teacher's own Akuaba lesson setup
+  if (/[?&]preset=akuaba\b/.test(location.search)) location.replace('marker.html');
+</script>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Akuaba Doll in AR</title>
-<script type="module" src="https://cdn.jsdelivr.net/npm/@google/model-viewer@3.5.0/dist/model-viewer.min.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>AR Trigger Studio</title>
 <style>
-  body { margin: 0; font-family: Arial, sans-serif; background: #f4f4f4; }
-  h1 { font-size: 20px; text-align: center; margin: 12px; }
-  model-viewer { width: 100%; height: 62vh; background: #ddd; --poster-color: #ddd; }
-  button[slot="ar-button"] {
-    position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%);
-    background: #ff8800; color: #fff; border: none; border-radius: 24px;
-    padding: 14px 24px; font-size: 18px; white-space: nowrap;
-  }
-  p { text-align: center; font-size: 13px; color: #444; margin: 8px 12px; }
-  #warn { display: none; margin: 8px 12px; padding: 10px 12px; border-radius: 10px;
-    background: #fff3cd; color: #5c4400; font-size: 14px; text-align: center; }
-  #warn button { margin-top: 8px; background: #ff8800; color: #fff; border: 0; border-radius: 18px; padding: 8px 18px; font-size: 14px; }
-  #warn a { color: #5c4400; font-weight: bold; }
-  #noar { display: none; }
+  :root { --o: #ff8800; --ink: #1d1d1f; --mut: #666; --bg: #f4f4f4; --card: #fff; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { font-family: Arial, Helvetica, sans-serif; background: var(--bg); color: var(--ink); -webkit-tap-highlight-color: transparent; }
+  body[data-screen="ar"], body[data-screen="scan"] { background: #000; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; }
+  [hidden] { display: none !important; }
+  button, .btn { font: inherit; background: var(--o); color: #fff; border: 0; border-radius: 24px; padding: 13px 20px; font-size: 16px; cursor: pointer; display: inline-block; text-align: center; }
+  button.alt, .btn.alt { background: #e8e8ea; color: var(--ink); }
+  button:disabled { background: #ccc; color: #888; cursor: default; }
+  #home { max-width: 520px; margin: 0 auto; padding: calc(env(safe-area-inset-top, 0px) + 18px) 16px 40px; }
+  h1 { font-size: 24px; margin: 4px 0 4px; }
+  .sub { color: var(--mut); font-size: 14px; margin: 0 0 16px; }
+  .card { background: var(--card); border-radius: 16px; padding: 16px; margin: 0 0 14px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  .card h2 { font-size: 17px; margin: 0 0 4px; display: flex; align-items: center; gap: 10px; }
+  .num { width: 26px; height: 26px; border-radius: 50%; background: #ddd; color: #fff; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+  .done .num { background: #2e9d4f; }
+  .status { font-size: 14px; color: var(--mut); margin: 2px 0 10px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  #trigThumb { height: 64px; border-radius: 8px; border: 1px solid #ddd; margin-right: 4px; }
+  .note { font-size: 13px; margin: 10px 0 0; }
+  .note.ok { color: #2e7d32; } .note.warn { color: #8a5a00; } .note.err { color: #c62828; }
+  .big { width: 100%; font-size: 18px; padding: 16px; }
+  details { font-size: 14px; color: #444; margin-top: 8px; }
+  details summary { cursor: pointer; color: var(--mut); }
+  details p { margin: 6px 0; }
+  .foot { text-align: center; font-size: 12px; color: #888; margin-top: 18px; }
+  .linkbtn { background: none; color: #888; text-decoration: underline; padding: 8px; font-size: 13px; }
+  /* camera scan */
+  #scan, #ar, #preview { position: fixed; inset: 0; }
+  #scanVideo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #000; }
+  #guide { position: absolute; left: 50%; top: 46%; width: min(78vw, 60vh); aspect-ratio: 1 / 1; transform: translate(-50%, -50%);
+    border: 3px solid #fff; border-radius: 10px; box-shadow: 0 0 0 100vmax rgba(0,0,0,.55); }
+  .top { position: absolute; left: 12px; right: 12px; top: calc(env(safe-area-inset-top, 0px) + 12px); text-align: center; color: #fff; background: rgba(0,0,0,.6); border-radius: 12px; padding: 10px; font-size: 15px; z-index: 5; pointer-events: none; }
+  .top.found { background: rgba(0,120,40,.75); }
+  .bar { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; display: flex; justify-content: center; align-items: center; gap: 12px; padding: 12px 12px calc(env(safe-area-inset-bottom, 0px) + 14px); background: rgba(0,0,0,.55); }
+  .bar button { min-width: 56px; height: 46px; padding: 0 18px; font-size: 22px; }
+  .bar button.txt { font-size: 16px; }
+  .bar span { color: #fff; font-size: 13px; min-width: 40px; text-align: center; }
+  #arBox { position: absolute; inset: 0; overflow: hidden; }
+  #arBox video { object-fit: cover; }
+  #pvBox { position: absolute; left: 0; right: 0; top: 0; bottom: 78px; }
+  #pvBox canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  #preview .bar { background: #fff; }
+  #busy { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.7); display: flex; flex-direction: column; align-items: center; justify-content: center; color: #fff; gap: 14px; padding: 24px; text-align: center; }
+  #busyBarWrap { width: min(280px, 70vw); height: 8px; background: rgba(255,255,255,.3); border-radius: 4px; overflow: hidden; }
+  #busyBar { height: 100%; width: 0; background: var(--o); transition: width .2s; }
 </style>
 </head>
 <body>
-  <h1>Akuaba Doll (Ghana)</h1>
 
-  <div id="warn"></div>
+<div id="home" hidden>
+  <h1>AR Trigger Studio</h1>
+  <p class="sub">Scan a picture, add a 3D model, and see the model stand on the picture through your phone camera.</p>
 
-  <!-- ios-src = native iPhone file. Without it, iPhones must convert the model on the fly,
-       which is the usual reason the doll fails to appear. -->
-  <model-viewer id="mv" src="doll.glb" ios-src="doll.usdz" alt="Akuaba fertility doll"
-    ar ar-modes="webxr scene-viewer quick-look"
-    ar-placement="floor" ar-scale="auto"
-    camera-controls auto-rotate shadow-intensity="1" interaction-prompt="none">
-    <button slot="ar-button">View in AR</button>
-  </model-viewer>
+  <div class="card" id="step1">
+    <h2><span class="num">1</span> Trigger</h2>
+    <p class="status" id="trigStatus">No trigger yet</p>
+    <div class="row">
+      <img id="trigThumb" alt="Saved trigger" hidden>
+      <button id="btnScan">Scan trigger</button>
+      <label class="btn alt" for="fileTrigger">Choose image</label>
+      <input id="fileTrigger" type="file" accept="image/*" hidden>
+    </div>
+    <p class="note" id="trigMsg"></p>
+    <details><summary>What makes a good trigger?</summary>
+      <p>A busy picture with lots of detail and strong contrast: a drawing, a pattern, a map, a poster. Plain logos, smooth gradients and blank pages do not work.</p>
+      <p>Print it (or show it on another screen), keep it flat, and fill the guide frame when you scan it. Choosing the original image file is even more accurate than scanning.</p>
+    </details>
+  </div>
 
-  <p>Tap "View in AR", slowly sweep your phone over a well-lit table until the doll appears, then tap to place it. Pinch with two fingers to make it bigger or smaller. Walk around it to see every side.</p>
-  <p><a id="markerlink" href="marker.html" style="display:inline-block;background:#333;color:#fff;text-decoration:none;border-radius:20px;padding:10px 18px;font-size:15px">Doll not steady? Use the printed marker</a></p>
-  <p id="noar">AR is not available in this browser. On iPhone, open this page in Safari. On Android, use Chrome. You can still turn the doll above with your finger.</p>
-  <p>Model: "Akuaba Fertility Doll Ghana" by Världskulturmuseerna, Sketchfab, CC BY.</p>
+  <div class="card" id="step2">
+    <h2><span class="num">2</span> Model</h2>
+    <p class="status" id="modelStatus">No model yet</p>
+    <div class="row">
+      <label class="btn" for="fileModel">Upload model (.glb)</label>
+      <input id="fileModel" type="file" accept=".glb,model/gltf-binary" hidden>
+      <button id="btnPreview" class="alt" disabled>Preview</button>
+    </div>
+    <p class="note" id="modelMsg"></p>
+  </div>
 
-<script>
-  const ua = navigator.userAgent;
-  const isIOS = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  // On iPhone only real Safari can open AR Quick Look. Chrome, Firefox, Edge and in-app browsers cannot.
-  const notSafari = /CriOS|FxiOS|EdgiOS|OPiOS|GSA\/|FBAN|FBAV|Instagram|Line\/|WhatsApp|Snapchat|TikTok|MicroMessenger|Classroom|; wv\)/i.test(ua);
-  const warn = document.getElementById('warn');
+  <div class="card">
+    <h2><span class="num" style="background:var(--o)">3</span> See it in AR</h2>
+    <p class="status">Point the camera at your printed trigger. The model appears on it and stays put while you walk around. Pinch to resize.</p>
+    <button id="btnAR" class="big" disabled>Open AR</button>
+  </div>
 
-  if (isIOS && notSafari) {
-    warn.style.display = 'block';
-    warn.innerHTML = 'On iPhone, AR only works in <b>Safari</b>. Copy this link and paste it into Safari.<br>' +
-      '<button id="copy">Copy link</button>';
-    document.getElementById('copy').onclick = async (e) => {
-      try { await navigator.clipboard.writeText(location.href); e.target.textContent = 'Copied! Open Safari and paste'; }
-      catch (_) { prompt('Copy this link:', location.href); }
-    };
-  } else if (location.protocol !== 'https:' && location.hostname !== 'localhost') {
-    warn.style.display = 'block';
-    warn.textContent = 'This page must be opened with https:// for AR to work.';
-  }
+  <div class="foot">Your trigger and model are saved only on this phone. Nothing is uploaded.<br>
+    <button id="btnClear" class="linkbtn" hidden>Remove saved trigger and model</button></div>
+</div>
 
-  const mv = document.getElementById('mv');
-  mv.addEventListener('load', () => {
-    // give model-viewer a moment to work out which AR mode is possible
-    setTimeout(() => { if (!mv.canActivateAR) document.getElementById('noar').style.display = 'block'; }, 1500);
-  });
-  mv.addEventListener('error', () => {
-    warn.style.display = 'block';
-    warn.textContent = 'The doll model could not be loaded. Check that doll.glb is uploaded next to this page.';
-  });
-  mv.addEventListener('ar-status', (e) => {
-    if (e.detail.status === 'failed') {
-      warn.style.display = 'block';
-      warn.innerHTML = 'AR could not start. Make sure camera access is allowed for Safari, then try again.';
-    }
-  });
-</script>
+<div id="scan" hidden>
+  <video id="scanVideo" playsinline muted autoplay></video>
+  <div id="guide"></div>
+  <div class="top">Hold the phone straight above the trigger and fill the square with it.</div>
+  <div class="bar"><button id="scanCancel" class="alt txt">Cancel</button><button id="scanShot" class="txt">Capture</button></div>
+</div>
+
+<div id="preview" hidden>
+  <div id="pvBox"></div>
+  <div class="bar"><button id="pvBack" class="alt txt">Back</button></div>
+</div>
+
+<div id="ar" hidden>
+  <div id="arBox"></div>
+  <div id="arHint" class="top">Starting camera…</div>
+  <div class="bar">
+    <button id="arSmaller" aria-label="Smaller">&minus;</button>
+    <button id="arBigger" aria-label="Bigger">+</button>
+    <button id="arTurn" aria-label="Turn">&#8635;</button>
+    <span id="arPct">100%</span>
+    <button id="arBack" class="alt txt">Back</button>
+  </div>
+</div>
+
+<div id="busy" hidden><div id="busyText">Working…</div><div id="busyBarWrap"><div id="busyBar"></div></div></div>
+
+<script src="app.bundle.js"></script>
 </body>
 </html>
