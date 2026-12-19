@@ -13,6 +13,7 @@
 <style>
   html, body { margin: 0; height: 100%; background: #000; font-family: Arial, sans-serif; overflow: hidden; }
   video, canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+  canvas { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   video { object-fit: cover; }
   #start { position: fixed; inset: 0; z-index: 10; background: #f4f4f4; color: #222; text-align: center; padding: 24px; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 14px; }
   button { background: #ff8800; color: #fff; border: 0; border-radius: 24px; padding: 14px 26px; font-size: 18px; }
@@ -28,7 +29,7 @@
 <body>
 <div id="start">
   <h2 style="margin:0">Akuaba Doll (Ghana)</h2>
-  <p style="margin:0;max-width:320px">Allow the camera and motion access. Point at your table, then tap where the doll should stand.</p>
+  <p style="margin:0;max-width:320px">Allow the camera and motion access. Hold the phone about 40 cm above your table, tilt it down at the table, then tap where the doll should stand. Keep the phone in one spot and turn it to look around.</p>
   <button id="go">Start AR</button>
   <small id="err"></small>
   <small>Model: “Akuaba Fertility Doll Ghana” by Världskulturmuseerna, Sketchfab, CC BY.</small>
@@ -43,12 +44,21 @@
   <button id="reset">Place again</button>
 </div>
 
+<script>
+  // Safari older than 16.4 ignores import maps, which silently kills the module script below.
+  if (!(window.HTMLScriptElement && HTMLScriptElement.supports && HTMLScriptElement.supports('importmap'))) {
+    document.addEventListener('DOMContentLoaded', () => {
+      document.getElementById('err').textContent = 'This browser is too old for this page. Update iOS to 16.4 or newer, open it in Safari, or use the AR page (index.html).';
+      document.getElementById('go').disabled = true;
+    });
+  }
+</script>
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 const $ = id => document.getElementById(id);
-const CAM_H = 0.5; // assumed height of the phone above the table (metres)
+const CAM_H = 0.4; // assumed height of the phone above the table (metres); adjust with the Up / Down slider
 
 $('go').onclick = async () => {
   $('err').textContent = '';
@@ -64,7 +74,7 @@ $('go').onclick = async () => {
     $('hint').hidden = false;
     run();
   } catch (e) {
-    $('err').textContent = 'Could not start: ' + e.message + ' (use Safari, over https)';
+    $('err').textContent = 'Could not start: ' + e.message + ' (use Safari, over https. If you tapped Don\'t Allow earlier, fully close Safari and try again.)';
   }
 };
 
@@ -96,7 +106,7 @@ function run() {
   sizer.add(shadow);
 
   new GLTFLoader().load('doll.glb', gltf => sizer.add(gltf.scene),
-    undefined, () => { $('hint').textContent = 'Could not load doll.glb'; });
+    undefined, () => { $('hint').hidden = false; $('hint').textContent = 'Could not load doll.glb - check it is uploaded next to this page.'; });
 
   // phone orientation -> camera rotation
   const target = new THREE.Quaternion(), euler = new THREE.Euler(),

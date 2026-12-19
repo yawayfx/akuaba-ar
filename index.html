@@ -8,23 +8,74 @@
 <style>
   body { margin: 0; font-family: Arial, sans-serif; background: #f4f4f4; }
   h1 { font-size: 20px; text-align: center; margin: 12px; }
-  model-viewer { width: 100%; height: 70vh; background: #ddd; }
+  model-viewer { width: 100%; height: 62vh; background: #ddd; --poster-color: #ddd; }
   button[slot="ar-button"] {
     position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%);
     background: #ff8800; color: #fff; border: none; border-radius: 24px;
-    padding: 14px 24px; font-size: 18px;
+    padding: 14px 24px; font-size: 18px; white-space: nowrap;
   }
   p { text-align: center; font-size: 13px; color: #444; margin: 8px 12px; }
+  #warn { display: none; margin: 8px 12px; padding: 10px 12px; border-radius: 10px;
+    background: #fff3cd; color: #5c4400; font-size: 14px; text-align: center; }
+  #warn button { margin-top: 8px; background: #ff8800; color: #fff; border: 0; border-radius: 18px; padding: 8px 18px; font-size: 14px; }
+  #warn a { color: #5c4400; font-weight: bold; }
+  #noar { display: none; }
 </style>
 </head>
 <body>
   <h1>Akuaba Doll (Ghana)</h1>
-  <model-viewer src="doll.glb" alt="Akuaba fertility doll"
+
+  <div id="warn"></div>
+
+  <!-- ios-src = native iPhone file. Without it, iPhones must convert the model on the fly,
+       which is the usual reason the doll fails to appear. -->
+  <model-viewer id="mv" src="doll.glb" ios-src="doll.usdz" alt="Akuaba fertility doll"
     ar ar-modes="webxr scene-viewer quick-look"
-    ar-placement="floor" camera-controls auto-rotate shadow-intensity="1">
+    ar-placement="floor" ar-scale="auto"
+    camera-controls auto-rotate shadow-intensity="1" interaction-prompt="none">
     <button slot="ar-button">View in AR</button>
   </model-viewer>
-  <p>Tap "View in AR", point at a table, then tap to place the doll. Pinch to resize.</p>
+
+  <p>Tap "View in AR", slowly sweep your phone over a well-lit table until the doll appears, then tap to place it. Pinch to resize, walk around to look at it.</p>
+  <p id="noar">AR on this phone isn't available.
+    <a href="place.html">Try the camera view instead</a> (the doll will not stick to the table as well).</p>
   <p>Model: "Akuaba Fertility Doll Ghana" by Världskulturmuseerna, Sketchfab, CC BY.</p>
+
+<script>
+  const ua = navigator.userAgent;
+  const isIOS = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  // On iPhone only real Safari can open AR Quick Look. Chrome, Firefox, Edge and in-app browsers cannot.
+  const notSafari = /CriOS|FxiOS|EdgiOS|OPiOS|GSA\/|FBAN|FBAV|Instagram|Line\/|WhatsApp|Snapchat|TikTok|MicroMessenger|Classroom|; wv\)/i.test(ua);
+  const warn = document.getElementById('warn');
+
+  if (isIOS && notSafari) {
+    warn.style.display = 'block';
+    warn.innerHTML = 'On iPhone, AR only works in <b>Safari</b>. Copy this link and paste it into Safari.<br>' +
+      '<button id="copy">Copy link</button>';
+    document.getElementById('copy').onclick = async (e) => {
+      try { await navigator.clipboard.writeText(location.href); e.target.textContent = 'Copied! Open Safari and paste'; }
+      catch (_) { prompt('Copy this link:', location.href); }
+    };
+  } else if (location.protocol !== 'https:' && location.hostname !== 'localhost') {
+    warn.style.display = 'block';
+    warn.textContent = 'This page must be opened with https:// for AR to work.';
+  }
+
+  const mv = document.getElementById('mv');
+  mv.addEventListener('load', () => {
+    // give model-viewer a moment to work out which AR mode is possible
+    setTimeout(() => { if (!mv.canActivateAR) document.getElementById('noar').style.display = 'block'; }, 1500);
+  });
+  mv.addEventListener('error', () => {
+    warn.style.display = 'block';
+    warn.textContent = 'The doll model could not be loaded. Check that doll.glb is uploaded next to this page.';
+  });
+  mv.addEventListener('ar-status', (e) => {
+    if (e.detail.status === 'failed') {
+      warn.style.display = 'block';
+      warn.innerHTML = 'AR could not start. Make sure camera access is allowed for Safari, then try again.';
+    }
+  });
+</script>
 </body>
 </html>
