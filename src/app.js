@@ -7,6 +7,7 @@ import { MindARThree } from 'mind-ar/dist/mindar-image-three.prod.js';
 import { Compiler } from 'mind-ar/dist/mindar-image.prod.js';
 
 const $ = (id) => document.getElementById(id);
+const DEBUG0 = /[?&]debug\b/.test(location.search);
 
 /* ---------- saved on this phone (IndexedDB, with in-memory fallback) ---------- */
 const mem = {};
@@ -46,7 +47,7 @@ async function kvDel(k) {
 
 /* ---------- screens ---------- */
 function show(name) {
-  ['home', 'scan', 'preview', 'ar'].forEach((n) => { $(n).hidden = n !== name; });
+  ['home', 'scan', 'crop', 'preview', 'ar'].forEach((n) => { $(n).hidden = n !== name; });
   document.body.dataset.screen = name;
 }
 const msg = (id, text, kind) => { const e = $(id); e.textContent = text || ''; e.className = 'note ' + (kind || ''); };
@@ -153,17 +154,97 @@ async function startScan() {
 function stopScan() { if (scanStream) scanStream.getTracks().forEach((t) => t.stop()); scanStream = null; $('scanVideo').srcObject = null; }
 $('btnScan').onclick = startScan;
 $('scanCancel').onclick = () => { stopScan(); show('home'); };
-$('scanShot').onclick = async () => {
+// After capturing, the user drags 4 corners onto the trigger; we then flatten it into a straight rectangle.
+let shot = null, corners = [], dragging = -1, cview = { s: 1, ox: 0, oy: 0 };
+function solveH(dst, src) {                      // homography mapping dst points -> src points
+  const A = [], b = [];
+  for (let i = 0; i < 4; i++) {
+    const [x, y] = dst[i], [u, v] = src[i];
+    A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.push(u);
+    A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); b.push(v);
+  }
+  for (let c = 0; c < 8; c++) {                  // gaussian elimination
+    let p = c; for (let r = c + 1; r < 8; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+    [A[c], A[p]] = [A[p], A[c]]; [b[c], b[p]] = [b[p], b[c]];
+    for (let r = c + 1; r < 8; r++) { const f = A[r][c] / A[c][c]; for (let k = c; k < 8; k++) A[r][k] -= f * A[c][k]; b[r] -= f * b[c]; }
+  }
+  const h = new Array(8);
+  for (let r = 7; r >= 0; r--) { let t = b[r]; for (let k = r + 1; k < 8; k++) t -= A[r][k] * h[k]; h[r] = t / A[r][r]; }
+  return h;
+}
+function rectify(srcCanvas, q) {
+  const d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  let w = (d(q[0], q[1]) + d(q[3], q[2])) / 2, hh = (d(q[0], q[3]) + d(q[1], q[2])) / 2;
+  const sc = Math.min(1, 1000 / Math.max(w, hh)); w = Math.max(16, Math.round(w * sc)); hh = Math.max(16, Math.round(hh * sc));
+  const H = solveH([[0, 0], [w, 0], [w, hh], [0, hh]], q);
+  const sx = srcCanvas.getContext('2d', { willReadFrequently: true }), sw = srcCanvas.width, sh = srcCanvas.height;
+  const sd = sx.getImageData(0, 0, sw, sh).data;
+  const out = document.createElement('canvas'); out.width = w; out.height = hh;
+  const ox = out.getContext('2d'), od = ox.createImageData(w, hh), o = od.data;
+  for (let y = 0; y < hh; y++) for (let x = 0; x < w; x++) {
+    const z = H[6] * x + H[7] * y + 1, u = (H[0] * x + H[1] * y + H[2]) / z, v = (H[3] * x + H[4] * y + H[5]) / z;
+    const x0 = Math.floor(u), y0 = Math.floor(v), fx = u - x0, fy = v - y0, i = (y * w + x) * 4;
+    if (x0 < 0 || y0 < 0 || x0 >= sw - 1 || y0 >= sh - 1) { o[i] = o[i + 1] = o[i + 2] = 128; o[i + 3] = 255; continue; }
+    const a = (y0 * sw + x0) * 4, b2 = a + 4, c2 = a + sw * 4, d2 = c2 + 4;
+    for (let k = 0; k < 3; k++) o[i + k] = sd[a + k] * (1 - fx) * (1 - fy) + sd[b2 + k] * fx * (1 - fy) + sd[c2 + k] * (1 - fx) * fy + sd[d2 + k] * fx * fy;
+    o[i + 3] = 255;
+  }
+  ox.putImageData(od, 0, 0);
+  return out;
+}
+function drawCrop() {
+  const cv = $('cropCv'), x = cv.getContext('2d');
+  x.clearRect(0, 0, cv.width, cv.height);
+  x.drawImage(shot, cview.ox, cview.oy, shot.width * cview.s, shot.height * cview.s);
+  const P = corners.map(([u, v]) => [cview.ox + u * cview.s, cview.oy + v * cview.s]);
+  x.lineWidth = 3; x.strokeStyle = '#ff8800'; x.beginPath(); P.forEach(([a, b], i) => (i ? x.lineTo(a, b) : x.moveTo(a, b))); x.closePath(); x.stroke();
+  P.forEach(([a, b]) => { x.fillStyle = 'rgba(255,136,0,.85)'; x.beginPath(); x.arc(a, b, 15, 0, 7); x.fill(); x.strokeStyle = '#fff'; x.lineWidth = 2; x.stroke(); });
+}
+function layoutCrop() {
+  const wrap = $('cropWrap'), cv = $('cropCv'), r = devicePixelRatio > 1 ? 2 : 1;
+  cv.width = wrap.clientWidth * r; cv.height = wrap.clientHeight * r;
+  cview.s = Math.min(cv.width / shot.width, cv.height / shot.height) * 0.94;
+  cview.ox = (cv.width - shot.width * cview.s) / 2; cview.oy = (cv.height - shot.height * cview.s) / 2;
+  drawCrop();
+}
+function openCrop(canvas, quad) {
+  shot = canvas;
+  corners = quad || [[0.2, 0.2], [0.8, 0.2], [0.8, 0.8], [0.2, 0.8]].map(([a, b]) => [a * canvas.width, b * canvas.height]);
+  show('crop'); layoutCrop();
+}
+const cropPt = (e) => { const cv = $('cropCv'), r = cv.getBoundingClientRect(), k = cv.width / r.width; return [(e.clientX - r.left) * k, (e.clientY - r.top) * k]; };
+$('cropCv').addEventListener('pointerdown', (e) => {
+  const [px, py] = cropPt(e); let best = -1, bd = 1e9;
+  corners.forEach(([u, v], i) => { const d = Math.hypot(cview.ox + u * cview.s - px, cview.oy + v * cview.s - py); if (d < bd) { bd = d; best = i; } });
+  if (bd < 90) { dragging = best; $('cropCv').setPointerCapture(e.pointerId); }
+});
+$('cropCv').addEventListener('pointermove', (e) => {
+  if (dragging < 0) return;
+  const [px, py] = cropPt(e);
+  corners[dragging] = [Math.min(Math.max((px - cview.ox) / cview.s, 0), shot.width), Math.min(Math.max((py - cview.oy) / cview.s, 0), shot.height)];
+  drawCrop();
+});
+const endDrag = () => { dragging = -1; };
+$('cropCv').addEventListener('pointerup', endDrag); $('cropCv').addEventListener('pointercancel', endDrag);
+addEventListener('resize', () => { if (!$('crop').hidden && shot) layoutCrop(); });
+$('cropRetake').onclick = () => { shot = null; startScan(); };
+$('cropUse').onclick = async () => {
+  const q = corners.slice(); shot_ = shot; shot = null; show('home');
+  await useTriggerCanvas(rectify(shot_, q));
+};
+let shot_ = null;
+$('scanShot').onclick = () => {
   const v = $('scanVideo'), g = $('guide').getBoundingClientRect(), r = v.getBoundingClientRect();
   const vw = v.videoWidth, vh = v.videoHeight;
-  const s = Math.max(r.width / vw, r.height / vh);          // object-fit: cover
-  const ox = (vw * s - r.width) / 2, oy = (vh * s - r.height) / 2;
-  const sx = (g.left - r.left + ox) / s, sy = (g.top - r.top + oy) / s, sw = g.width / s, sh = g.height / s;
-  const cv = document.createElement('canvas'); cv.width = Math.round(sw); cv.height = Math.round(sh);
-  cv.getContext('2d').drawImage(v, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
-  stopScan(); show('home');
-  await useTriggerCanvas(cv);
+  const cv = document.createElement('canvas'); cv.width = vw; cv.height = vh;
+  cv.getContext('2d').drawImage(v, 0, 0, vw, vh);
+  // start the 4 corners where the guide square was
+  const s = Math.max(r.width / vw, r.height / vh), ox = (vw * s - r.width) / 2, oy = (vh * s - r.height) / 2;
+  const gx = (g.left - r.left + ox) / s, gy = (g.top - r.top + oy) / s, gw = g.width / s, gh = g.height / s;
+  stopScan();
+  openCrop(cv, [[gx, gy], [gx + gw, gy], [gx + gw, gy + gh], [gx, gy + gh]]);
 };
+if (DEBUG0) window.__crop = { set: (q) => { corners = q; drawCrop(); }, get: () => corners.slice(), shot: () => [shot && shot.width, shot && shot.height] };
 
 /* ---------- step 2: model ---------- */
 const draco = new DRACOLoader(); draco.setDecoderPath('lib/draco/');
@@ -346,7 +427,7 @@ async function openAR() {
           world.position.lerp(tp, a); world.quaternion.slerp(tq, a); world.scale.copy(ts);
         }
       }
-      if (samples && now === 'tracked' && samples.length < 600) samples.push([rawP.x, rawP.y, rawP.z, world.position.x, world.position.y, world.position.z, rawS.x]);
+      if (samples && samples.length < 1500) samples.push([rawP.x, rawP.y, rawP.z, world.position.x, world.position.y, world.position.z, rawS.x, now === 'tracked' ? 1 : now === 'held' ? 2 : 0, performance.now()]);
       mode = now;
       if (now !== shown) {
         shown = now;

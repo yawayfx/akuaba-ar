@@ -53,6 +53,11 @@
   #pvBox { position: absolute; left: 0; right: 0; top: 0; bottom: 78px; }
   #pvBox canvas { display: block; width: 100%; height: 100%; touch-action: none; }
   #preview .bar { background: #fff; }
+  #crop { position: fixed; inset: 0; background: #111; z-index: 20; display: flex; flex-direction: column; }
+  #cropTop { color: #fff; font-size: 15px; text-align: center; padding: calc(env(safe-area-inset-top, 0px) + 12px) 14px 8px; }
+  #cropWrap { flex: 1; position: relative; min-height: 0; touch-action: none; }
+  #cropCv { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+  #crop .bar { position: static; }
   #busy { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.7); display: flex; flex-direction: column; align-items: center; justify-content: center; color: #fff; gap: 14px; padding: 24px; text-align: center; }
   #busyBarWrap { width: min(280px, 70vw); height: 8px; background: rgba(255,255,255,.3); border-radius: 4px; overflow: hidden; }
   #busyBar { height: 100%; width: 0; background: var(--o); transition: width .2s; }
@@ -74,6 +79,7 @@
       <input id="fileTrigger" type="file" accept="image/*" hidden>
     </div>
     <p class="note" id="trigMsg"></p>
+    <p class="note" style="color:#666">Steadiest: use <b>Choose image</b> with the original picture file. If you scan with the camera, drag the 4 corners exactly onto the picture's corners.</p>
     <details><summary>What makes a good trigger?</summary>
       <p>A busy picture with lots of detail and strong contrast: a drawing, a pattern, a map, a poster. Plain logos, smooth gradients and blank pages do not work.</p>
       <p>Print it (or show it on another screen), keep it flat, and fill the guide frame when you scan it. Choosing the original image file is even more accurate than scanning. The app tells you how much detail it found.</p>
@@ -104,8 +110,14 @@
 <div id="scan" hidden>
   <video id="scanVideo" playsinline muted autoplay></video>
   <div id="guide"></div>
-  <div class="top">Hold the phone straight above the trigger and fill the square with it.</div>
+  <div class="top">Hold the phone straight above the trigger and fill the square with it, then tap Capture.</div>
   <div class="bar"><button id="scanCancel" class="alt txt">Cancel</button><button id="scanShot" class="txt">Capture</button></div>
+</div>
+
+<div id="crop" hidden>
+  <div id="cropTop">Drag the 4 corners onto the corners of your trigger picture.</div>
+  <div id="cropWrap"><canvas id="cropCv"></canvas></div>
+  <div class="bar"><button id="cropRetake" class="alt txt">Retake</button><button id="cropUse" class="txt">Use this</button></div>
 </div>
 
 <div id="preview" hidden>
