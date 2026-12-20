@@ -29,6 +29,7 @@
   .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
   #trigThumb { height: 64px; border-radius: 8px; border: 1px solid #ddd; margin-right: 4px; }
   .note { font-size: 13px; margin: 10px 0 0; }
+  .note:empty { display: none; }
   .note.ok { color: #2e7d32; } .note.warn { color: #8a5a00; } .note.err { color: #c62828; }
   .big { width: 100%; font-size: 18px; padding: 16px; }
   details { font-size: 14px; color: #444; margin-top: 8px; }
@@ -67,7 +68,6 @@
 
 <div id="home" hidden>
   <h1>AR Trigger Studio</h1>
-  <p class="sub">Scan a picture, add a 3D model, and see the model stand on the picture through your phone camera.</p>
 
   <div class="card" id="step1">
     <h2><span class="num">1</span> Trigger</h2>
@@ -79,11 +79,6 @@
       <input id="fileTrigger" type="file" accept="image/*" hidden>
     </div>
     <p class="note" id="trigMsg"></p>
-    <p class="note" style="color:#666">Steadiest: use <b>Choose image</b> with the original picture file. If you scan with the camera, drag the 4 corners exactly onto the picture's corners.</p>
-    <details><summary>What makes a good trigger?</summary>
-      <p>A busy picture with lots of detail and strong contrast: a drawing, a pattern, a map, a poster. Plain logos, smooth gradients and blank pages do not work.</p>
-      <p>Print it (or show it on another screen), keep it flat, and fill the guide frame when you scan it. Choosing the original image file is even more accurate than scanning. The app tells you how much detail it found.</p>
-    </details>
   </div>
 
   <div class="card" id="step2">
@@ -99,23 +94,21 @@
 
   <div class="card">
     <h2><span class="num" style="background:var(--o)">3</span> See it in AR</h2>
-    <p class="status">Point the camera at your printed trigger. The model appears on it and stays put while you walk around. Pinch to resize.</p>
     <button id="btnAR" class="big" disabled>Open AR</button>
   </div>
 
-  <div class="foot">Your trigger and model are saved only on this phone. Nothing is uploaded.<br>
-    <button id="btnClear" class="linkbtn" hidden>Remove saved trigger and model</button></div>
+  <div class="foot"><button id="btnClear" class="linkbtn" hidden>Remove saved trigger and model</button></div>
 </div>
 
 <div id="scan" hidden>
   <video id="scanVideo" playsinline muted autoplay></video>
   <div id="guide"></div>
-  <div class="top">Hold the phone straight above the trigger and fill the square with it, then tap Capture.</div>
+  <div class="top">Fill the square, then tap Capture.</div>
   <div class="bar"><button id="scanCancel" class="alt txt">Cancel</button><button id="scanShot" class="txt">Capture</button></div>
 </div>
 
 <div id="crop" hidden>
-  <div id="cropTop">Drag the 4 corners onto the corners of your trigger picture.</div>
+  <div id="cropTop">Drag the corners onto the trigger.</div>
   <div id="cropWrap"><canvas id="cropCv"></canvas></div>
   <div class="bar"><button id="cropRetake" class="alt txt">Retake</button><button id="cropUse" class="txt">Use this</button></div>
 </div>
