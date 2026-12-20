@@ -1,14 +1,13 @@
-# AR Trigger Studio
+# akuaba-ar
 
-Main page (`index.html`): anyone can scan a trigger picture, upload a .glb model, then Preview it or open it in AR.
-The trigger and model are saved on that person's own phone (browser storage). Nothing is uploaded to any server.
+Akuaba doll AR for the classroom. Upload everything in this folder (keep the `lib` folder) and open the site over https.
 
-Pages
-- `index.html` + `app.bundle.js` - the main app. `src/app.js` is its readable source.
-- `marker.html` - your Akuaba lesson setup (private link: add `?preset=akuaba` to the site address). Uses the printed marker `akuaba-marker-A4.pdf` (15 cm).
-- `table.html` - Akuaba on any table with Apple/Android AR (pinch to resize), not linked from the main page.
-- `doll.glb`, `doll.usdz` - the Akuaba model.
-- `lib/` - AR.js, A-Frame, camera file and Draco decoder (saved locally so pages do not depend on other sites).
+- `index.html` - AR on any table (Apple AR Quick Look on iPhone, Scene Viewer on Android). Pinch to resize.
+- `marker.html` - steadier mode: print `akuaba-marker-A4.pdf` (at 100% size), lay it on the table, point the camera at it. The doll stands on the marker and stays put while you walk around.
+- `doll.glb` / `doll.usdz` - the model (Android+web / iPhone).
+- `lib/` - AR.js and A-Frame, saved locally so the page does not depend on other websites.
+- `akuaba-marker-A4.pdf` / `.png` - the marker to print (15 cm square). If you print it a different size, open `marker.html?size=12` (size in cm).
 
-iPhone: use Safari. Android: Chrome. The site must be opened over https.
+iPhone: open in Safari. Android: Chrome.
+
 Model: "Akuaba Fertility Doll Ghana" by Varldskulturmuseerna, Sketchfab, CC BY.

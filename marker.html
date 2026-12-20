@@ -79,24 +79,6 @@
   doll.addEventListener('model-error', () => { hint.textContent = 'Could not load doll.glb. Check it is uploaded next to this page.'; });
   addEventListener('camera-error', () => { hint.textContent = 'Camera blocked. Allow camera access for this site in Safari settings, then reload.'; });
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) hint.textContent = 'This browser cannot use the camera. On iPhone open this page in Safari.';
-
-  // Some phones leave the camera picture paused or black after you allow it. Start it by hand, and say why if it still fails.
-  const camVideo = () => document.getElementById('arjs-video') || document.querySelector('video');
-  function wakeCamera() {
-    const v = camVideo();
-    if (v && v.srcObject) { v.muted = true; v.setAttribute('playsinline', ''); if (v.paused) v.play().catch(() => {}); }
-  }
-  addEventListener('camera-init', () => [0, 300, 1000, 2500].forEach((t) => setTimeout(wakeCamera, t)));
-  addEventListener('touchstart', wakeCamera, { passive: true });
-  addEventListener('click', wakeCamera);
-  addEventListener('camera-error', () => setTimeout(() => {
-    const p = document.getElementById('error-popup');
-    if (p) { p.style.display = 'none'; hint.textContent = 'Camera error: ' + (p.textContent.match(/Name:\s*(\S+)/) || [, 'unknown'])[1] + '. Close other apps using the camera, then reload.'; }
-  }, 1500));
-  setTimeout(() => {
-    const v = camVideo();
-    if (!v || !v.videoWidth || v.paused) hint.textContent = 'Camera not showing. Tap the screen once. If it stays black, close other tabs and apps using the camera, then reload.';
-  }, 8000);
 </script>
 </body>
 </html>
