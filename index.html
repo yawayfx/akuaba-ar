@@ -139,6 +139,10 @@
 
 <div id="busy" hidden><div id="busyText">Working…</div><div id="busyBarWrap"><div id="busyBar"></div></div></div>
 
+<script>
+  // Camera field of view (degrees along the long side of the video). Phones are about 60-70. Tune with ?fov=60 etc.
+  window.__ARFOV = parseFloat(new URLSearchParams(location.search).get('fov')) || 65;
+</script>
 <script src="app.bundle.js"></script>
 </body>
 </html>
