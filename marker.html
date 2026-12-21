@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>Akuaba Doll - Marker AR</title>
+<title>Marker AR</title>
 <script src="lib/aframe.min.js"></script>
 <script src="lib/aframe-ar.js"></script>
 <style>
@@ -46,24 +46,16 @@
 
 <div id="picker"><select id="pick" aria-label="Choose model"></select></div>
 
+<script src="models.js"></script>
 <script>
   // Marker size in cm (the black square). Default 15. Use  marker.html?size=12  if you print it smaller.
   const markerCm = parseFloat(new URLSearchParams(location.search).get('size')) || 15;
   const DOLL_M = 1;                         // glb is in metres
   const base = DOLL_M / (markerCm / 100);   // makes the doll real-size on the table
-  // ADD YOUR MODELS HERE. Put each .glb file next to this page, then add one line for it.
-  //   name  = what people see in the list
-  //   file  = the .glb file name (no spaces is safest)
-  //   scale = optional size tweak (1 = real size, 0.5 = half, 2 = double)
-  const MODELS = [
-    { name: 'Akuaba doll', file: 'doll.glb' },
-    { name: 'Nefertiti bust', file: 'nefertiti_bust.glb', scale: 0.5 },
-    { name: 'Venus of Willendorf', file: 'venus_of_willendorf.glb', scale: 2.5 },
-    { name: 'Pot', file: 'pot.glb', scale: 2 },
-    { name: 'Elorm', file: 'elorm.glb', scale: 0.4 },
-    // To add another: { name: 'My model', file: 'mymodel.glb', scale: 1 },
-  ];
-  let current = MODELS[0];
+  // The model list lives in models.js. The first page passes ?model=<id>.
+  const MODELS = window.MODELS || [{ id: 'doll', name: 'Akuaba doll', file: 'doll.glb' }];
+  const wanted = new URLSearchParams(location.search).get('model');
+  let current = MODELS.find((m) => m.id === wanted) || MODELS[0];
   let k = 1, yaw = 0;
   const doll = document.getElementById('doll'), spin = document.getElementById('spin');
   const pct = document.getElementById('pct');
@@ -91,7 +83,7 @@
 
   const hint = document.getElementById('hint');
   const marker = document.getElementById('marker');
-  marker.addEventListener('markerFound', () => { hint.textContent = 'Marker found. Walk around the table to look at the doll.'; hint.classList.add('found'); });
+  marker.addEventListener('markerFound', () => { hint.textContent = 'Marker found. Walk around the table to look at the model.'; hint.classList.add('found'); });
   marker.addEventListener('markerLost', () => { hint.textContent = 'Marker lost. Point the camera back at the printed marker.'; hint.classList.remove('found'); });
   doll.addEventListener('model-error', () => { hint.textContent = 'Could not load ' + current.file + '. Check it is uploaded next to this page.'; });
   addEventListener('camera-error', () => { hint.textContent = 'Camera blocked. Allow camera access for this site in Safari settings, then reload.'; });
@@ -107,12 +99,13 @@
   }
   doll.addEventListener('model-loaded', () => {
     if (!switched) return;
-    hint.textContent = (marker.object3D && marker.object3D.visible) ? 'Marker found. Walk around the table to look at the doll.' : 'Point the camera at the printed marker.';
+    hint.textContent = (marker.object3D && marker.object3D.visible) ? 'Marker found. Walk around the table to look at the model.' : 'Point the camera at the printed marker.';
   });
-  if (MODELS[0].file !== 'doll.glb') doll.setAttribute('gltf-model', 'url(' + encodeURI(MODELS[0].file) + ')');
+  if (current.file !== 'doll.glb') doll.setAttribute('gltf-model', 'url(' + encodeURI(current.file) + ')');
   if (MODELS.length > 1) {
     const picker = document.getElementById('picker'), pick = document.getElementById('pick'), bar = document.getElementById('bar');
     MODELS.forEach((m, i) => { const o = document.createElement('option'); o.value = i; o.textContent = m.name; pick.appendChild(o); });
+    pick.value = String(MODELS.indexOf(current));
     picker.style.display = 'flex';
     const place = () => { picker.style.bottom = bar.offsetHeight + 'px'; };
     place(); addEventListener('load', place); addEventListener('resize', place); addEventListener('orientationchange', place);
