@@ -18,6 +18,8 @@
   #bar button { background: #ff8800; color: #fff; border: 0; border-radius: 22px; min-width: 56px; height: 44px; font-size: 22px; padding: 0 16px; }
   #bar span { color: #fff; font-size: 13px; }
   #bar a { color: #fff; font-size: 13px; margin-left: 6px; }
+  #picker { position: fixed; left: 0; right: 0; z-index: 10; display: none; justify-content: center; padding: 8px 12px; background: rgba(0,0,0,.55); }
+  #picker select { width: 100%; max-width: 360px; height: 44px; border-radius: 22px; border: 2px solid #ff8800; background: #1a1a1a; color: #fff; font-size: 16px; padding: 0 14px; }
   .arjs-loader { background: rgba(0,0,0,.85); }
   video { object-fit: cover; }
 </style>
@@ -42,16 +44,31 @@
   <a href="index.html">Back</a>
 </div>
 
+<div id="picker"><select id="pick" aria-label="Choose model"></select></div>
+
 <script>
   // Marker size in cm (the black square). Default 15. Use  marker.html?size=12  if you print it smaller.
   const markerCm = parseFloat(new URLSearchParams(location.search).get('size')) || 15;
   const DOLL_M = 1;                         // glb is in metres
   const base = DOLL_M / (markerCm / 100);   // makes the doll real-size on the table
+  // ADD YOUR MODELS HERE. Put each .glb file next to this page, then add one line for it.
+  //   name  = what people see in the list
+  //   file  = the .glb file name (no spaces is safest)
+  //   scale = optional size tweak (1 = real size, 0.5 = half, 2 = double)
+  const MODELS = [
+    { name: 'Akuaba doll', file: 'doll.glb' },
+    { name: 'Nefertiti bust', file: 'nefertiti_bust.glb', scale: 0.5 },
+    { name: 'Venus of Willendorf', file: 'venus_of_willendorf.glb', scale: 2.5 },
+    { name: 'Pot', file: 'pot.glb', scale: 2 },
+    { name: 'Elorm', file: 'elorm.glb', scale: 0.4 },
+    // To add another: { name: 'My model', file: 'mymodel.glb', scale: 1 },
+  ];
+  let current = MODELS[0];
   let k = 1, yaw = 0;
   const doll = document.getElementById('doll'), spin = document.getElementById('spin');
   const pct = document.getElementById('pct');
   function apply() {
-    const s = base * k;
+    const s = base * k * (current.scale || 1);
     doll.setAttribute('scale', `${s} ${s} ${s}`);
     spin.setAttribute('rotation', `0 ${yaw} 0`);
     pct.textContent = Math.round(k * 100) + '%';
@@ -76,9 +93,31 @@
   const marker = document.getElementById('marker');
   marker.addEventListener('markerFound', () => { hint.textContent = 'Marker found. Walk around the table to look at the doll.'; hint.classList.add('found'); });
   marker.addEventListener('markerLost', () => { hint.textContent = 'Marker lost. Point the camera back at the printed marker.'; hint.classList.remove('found'); });
-  doll.addEventListener('model-error', () => { hint.textContent = 'Could not load doll.glb. Check it is uploaded next to this page.'; });
+  doll.addEventListener('model-error', () => { hint.textContent = 'Could not load ' + current.file + '. Check it is uploaded next to this page.'; });
   addEventListener('camera-error', () => { hint.textContent = 'Camera blocked. Allow camera access for this site in Safari settings, then reload.'; });
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) hint.textContent = 'This browser cannot use the camera. On iPhone open this page in Safari.';
+
+  // ---- choose which model stands on the marker (only shown when there is more than one) ----
+  let switched = false;
+  function setModel(m) {
+    current = m; k = 1; yaw = 0; apply();
+    switched = true;
+    hint.textContent = 'Loading ' + m.name + '...';
+    doll.setAttribute('gltf-model', 'url(' + encodeURI(m.file) + ')');
+  }
+  doll.addEventListener('model-loaded', () => {
+    if (!switched) return;
+    hint.textContent = (marker.object3D && marker.object3D.visible) ? 'Marker found. Walk around the table to look at the doll.' : 'Point the camera at the printed marker.';
+  });
+  if (MODELS[0].file !== 'doll.glb') doll.setAttribute('gltf-model', 'url(' + encodeURI(MODELS[0].file) + ')');
+  if (MODELS.length > 1) {
+    const picker = document.getElementById('picker'), pick = document.getElementById('pick'), bar = document.getElementById('bar');
+    MODELS.forEach((m, i) => { const o = document.createElement('option'); o.value = i; o.textContent = m.name; pick.appendChild(o); });
+    picker.style.display = 'flex';
+    const place = () => { picker.style.bottom = bar.offsetHeight + 'px'; };
+    place(); addEventListener('load', place); addEventListener('resize', place); addEventListener('orientationchange', place);
+    pick.addEventListener('change', () => setModel(MODELS[+pick.value]));
+  }
 </script>
 </body>
 </html>
