@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Sankofa AR</title>
+<script src="lib/aframe.min.js"></script>
+<script src="lib/aframe-ar.js"></script>
+<script src="lib/supabase.js"></script>
+<script src="config.js"></script>
+<script src="fit.js"></script>
+<style>
+  html { background: #000; }
+  body { background: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; font-family: Arial, sans-serif; touch-action: none; -webkit-user-select: none; user-select: none; }
+  #hint { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 12px); left: 12px; right: 12px; z-index: 10; text-align: center;
+    color: #fff; background: rgba(0,0,0,.6); border-radius: 12px; padding: 10px; font-size: 15px; pointer-events: none; }
+  #hint.found { background: rgba(0,120,40,.7); }
+  #hint.bad { background: rgba(160,20,20,.85); }
+  #bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: none; justify-content: center; align-items: center; gap: 12px;
+    padding: 10px 12px calc(env(safe-area-inset-bottom, 0px) + 12px); background: rgba(0,0,0,.55); }
+  #bar button { background: #ff8800; color: #fff; border: 0; border-radius: 22px; min-width: 56px; height: 44px; font-size: 22px; padding: 0 16px; }
+  #bar span { color: #fff; font-size: 13px; }
+  .arjs-loader { background: rgba(0,0,0,.85); }
+  video { object-fit: cover; }
+</style>
+</head>
+<body>
+<div id="hint">Loading...</div>
+<div id="bar">
+  <button id="smaller" aria-label="Smaller">&minus;</button>
+  <button id="bigger" aria-label="Bigger">+</button>
+  <button id="turn" aria-label="Turn">&#8635;</button>
+  <span id="pct">100%</span>
+</div>
+
+<script>
+  const hint = document.getElementById('hint');
+  function say(text, cls) { hint.textContent = text; hint.className = cls || ''; }
+
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const id = new URLSearchParams(location.search).get('id');
+  const TARGET = 2;               // the biggest side of the model = 2 marker widths (like the 30 cm doll on the 15 cm marker)
+  let k = 1, yaw = 0, fit = null, sizeFactor = 1, model = null, spin = null;
+
+  const clamp = (v) => Math.min(Math.max(v, 0.2), 6);
+  function apply() {
+    if (!model) return;
+    if (fit) {
+      const s = fit.s * sizeFactor * k;
+      model.object3D.scale.set(s, s, s);
+      model.object3D.position.set(-fit.cx * s, -fit.minY * s, -fit.cz * s);
+    }
+    spin.setAttribute('rotation', '0 ' + yaw + ' 0');
+    document.getElementById('pct').textContent = Math.round(k * 100) + '%';
+  }
+
+  async function start() {
+    if (!id || !UUID.test(id)) return say('This AR link is not valid.', 'bad');
+    const sb = window.supabase.createClient(window.SB_URL, window.SB_KEY);
+    let exp;
+    try {
+      const { data, error } = await sb.rpc('get_experience', { p_id: id });
+      if (error) throw error;
+      exp = data && data[0];
+    } catch (e) { return say('Could not load this AR. Check your internet and try again.', 'bad'); }
+    if (!exp) return say('This AR is not available. The owner may have paused or deleted it.', 'bad');
+
+    document.title = exp.title + ' - Sankofa AR';
+    sizeFactor = Number(exp.size_factor) || 1;
+    const markerId = parseInt(exp.marker_id, 10);
+    const url = window.SB_URL + '/storage/v1/object/public/models/' + String(exp.model_path).split('/').map(encodeURIComponent).join('/');
+
+    document.body.insertAdjacentHTML('afterbegin',
+      '<a-scene embedded vr-mode-ui="enabled: false" renderer="alpha: true; antialias: true"' +
+      ' arjs="sourceType: webcam; trackingMethod: best; detectionMode: mono_and_matrix; matrixCodeType: 3x3; debugUIEnabled: false; cameraParametersUrl: lib/camera_para.dat; maxDetectionRate: 60;">' +
+      '<a-marker id="marker" type="barcode" value="' + markerId + '" smooth="true" smoothCount="8" smoothTolerance="0.01" smoothThreshold="4">' +
+      '<a-entity id="spin"><a-entity id="model"></a-entity></a-entity></a-marker><a-entity camera></a-entity></a-scene>');
+    document.getElementById('bar').style.display = 'flex';
+
+    model = document.getElementById('model'); spin = document.getElementById('spin');
+    const marker = document.getElementById('marker');
+    const inApp = /FBAN|FBAV|Instagram|Snapchat|TikTok|musical_ly/i.test(navigator.userAgent);
+    const intro = exp.title + '. ' + (inApp ? 'If the camera does not start, open this link in Safari or Chrome.' : 'Allow the camera, then point it at the printed marker.');
+    say(intro);
+
+    model.addEventListener('model-loaded', () => {
+      const mesh = model.getObject3D('mesh');
+      fit = mesh ? window.computeFit(AFRAME.THREE, model.object3D, mesh, TARGET) : null;
+      apply();
+    });
+    model.addEventListener('model-error', () => say('Could not load this model.', 'bad'));
+    marker.addEventListener('markerFound', () => say('Marker found. Walk around to look at the model.', 'found'));
+    marker.addEventListener('markerLost', () => say('Marker lost. Point the camera back at the printed marker.'));
+    addEventListener('camera-error', () => say('Camera blocked. Allow camera access for this site in your browser settings, then reload.', 'bad'));
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) say('This browser cannot use the camera. On iPhone open this link in Safari.', 'bad');
+    model.setAttribute('gltf-model', 'url(' + url + ')');
+  }
+
+  document.getElementById('bigger').onclick = () => { k = clamp(k * 1.15); apply(); };
+  document.getElementById('smaller').onclick = () => { k = clamp(k / 1.15); apply(); };
+  document.getElementById('turn').onclick = () => { yaw = (yaw + 45) % 360; apply(); };
+
+  // pinch with two fingers to resize
+  let d0 = null, k0 = 1;
+  const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  addEventListener('touchstart', (e) => { if (e.touches.length === 2) { d0 = dist(e.touches); k0 = k; } }, { passive: false });
+  addEventListener('touchmove', (e) => { if (e.touches.length === 2 && d0) { e.preventDefault(); k = clamp(k0 * dist(e.touches) / d0); apply(); } }, { passive: false });
+  addEventListener('touchend', (e) => { if (e.touches.length < 2) d0 = null; });
+  document.addEventListener('gesturestart', (e) => e.preventDefault());
+
+  start();
+</script>
+</body>
+</html>

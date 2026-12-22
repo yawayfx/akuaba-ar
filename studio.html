@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sankofa AR</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Arial, sans-serif; background: #f5f5f5; color: #222; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 16px; background: #fff; border-bottom: 1px solid #e3e3e3; }
+  header h1 { margin: 0; font-size: 20px; }
+  #who { font-size: 13px; color: #666; text-align: right; }
+  #who button { margin-left: 8px; }
+  main { max-width: 520px; margin: 0 auto; padding: 16px; }
+  h2 { font-size: 17px; margin: 22px 0 10px; }
+  .card { background: #fff; border-radius: 14px; padding: 16px; box-shadow: 0 1px 4px rgba(0,0,0,.08); margin-bottom: 12px; }
+  .card h2 { margin-top: 0; }
+  label { display: block; font-size: 13px; color: #555; margin: 10px 0 4px; }
+  input[type=text], input[type=email], input[type=password] { width: 100%; height: 44px; border: 1px solid #ccc; border-radius: 10px; padding: 0 12px; font-size: 16px; background: #fff; }
+  .file { display: flex; align-items: center; justify-content: center; height: 48px; border: 2px dashed #ff8800; border-radius: 10px; color: #c36a00; font-size: 15px; cursor: pointer; margin: 10px 0; text-align: center; padding: 0 10px; overflow: hidden; }
+  .file input { display: none; }
+  button { font-size: 15px; border: 0; border-radius: 22px; padding: 0 16px; height: 40px; cursor: pointer; background: #e9e9e9; color: #222; }
+  button.primary { background: #ff8800; color: #fff; width: 100%; height: 46px; margin-top: 12px; font-size: 16px; }
+  button.danger { color: #b00020; }
+  button:disabled { opacity: .5; cursor: default; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 6px; }
+  .tabs button { flex: 1; }
+  .tabs button.on { background: #333; color: #fff; }
+  .msg { min-height: 18px; font-size: 14px; margin: 10px 0 0; color: #555; }
+  .msg.err { color: #b00020; } .msg.ok { color: #1b7a3a; }
+  .item { background: #fff; border-radius: 14px; padding: 14px 16px; margin-bottom: 10px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+  .item .name { font-size: 16px; font-weight: bold; word-break: break-word; }
+  .item .meta { font-size: 13px; color: #777; margin: 3px 0 10px; }
+  .item .meta .off { color: #b26a00; font-weight: bold; }
+  .item .row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .item a.btn { display: inline-flex; align-items: center; height: 40px; border-radius: 22px; padding: 0 16px; background: #ff8800; color: #fff; text-decoration: none; font-size: 15px; }
+  .empty { text-align: center; color: #888; font-size: 14px; padding: 18px 0; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Sankofa AR</h1>
+  <div id="who" hidden><span id="whoMail"></span><button id="signOut">Log out</button></div>
+</header>
+
+<main>
+  <section id="auth" hidden>
+    <div class="card">
+      <div class="tabs"><button id="tabIn" class="on" type="button">Log in</button><button id="tabUp" type="button">Sign up</button></div>
+      <form id="authForm">
+        <label for="email">Email</label>
+        <input id="email" type="email" autocomplete="email" required>
+        <label for="password">Password</label>
+        <input id="password" type="password" autocomplete="current-password" required>
+        <button id="go" class="primary" type="submit">Log in</button>
+      </form>
+      <p id="authMsg" class="msg"></p>
+    </div>
+  </section>
+
+  <section id="app" hidden>
+    <div class="card">
+      <h2>New AR</h2>
+      <label for="title">Name</label>
+      <input id="title" type="text" maxlength="80">
+      <label class="file"><input id="file" type="file" accept=".glb,model/gltf-binary"><span id="fileName">Choose a .glb model</span></label>
+      <button id="create" class="primary" type="button">Create</button>
+      <p id="newMsg" class="msg"></p>
+    </div>
+    <h2>My AR</h2>
+    <div id="list"></div>
+  </section>
+</main>
+
+<script src="lib/supabase.js"></script>
+<script src="config.js"></script>
+<script src="glbcheck.js"></script>
+<script>
+  const sb = window.supabase.createClient(window.SB_URL, window.SB_KEY);
+  const $ = (id) => document.getElementById(id);
+  let mode = 'in', user = null;
+
+  function say(el, text, kind) { el.textContent = text || ''; el.className = 'msg' + (kind ? ' ' + kind : ''); }
+  function friendly(err) {
+    const m = (err && err.message) || String(err);
+    if (/invalid login/i.test(m)) return 'Wrong email or password.';
+    if (/already registered|already been registered/i.test(m)) return 'This email already has an account. Log in instead.';
+    if (/rate limit/i.test(m)) return 'Too many emails were sent. Try again in a little while.';
+    if (/password/i.test(m) && /characters/i.test(m)) return 'Use a longer password (at least 8 characters).';
+    if (/failed to fetch|network/i.test(m)) return 'No connection. Check your internet and try again.';
+    return m;
+  }
+  function uuid() {
+    if (crypto.randomUUID) return crypto.randomUUID();
+    const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128;
+    const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+    return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20);
+  }
+
+  // ---------- log in / sign up ----------
+  function setMode(m) {
+    mode = m;
+    $('tabIn').classList.toggle('on', m === 'in'); $('tabUp').classList.toggle('on', m === 'up');
+    $('go').textContent = m === 'in' ? 'Log in' : 'Create account';
+    $('password').autocomplete = m === 'in' ? 'current-password' : 'new-password';
+    say($('authMsg'), '');
+  }
+  $('tabIn').onclick = () => setMode('in');
+  $('tabUp').onclick = () => setMode('up');
+
+  $('authForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const email = $('email').value.trim(), password = $('password').value;
+    if (mode === 'up' && password.length < 8) return say($('authMsg'), 'Use at least 8 characters.', 'err');
+    $('go').disabled = true; say($('authMsg'), 'Please wait...');
+    try {
+      if (mode === 'up') {
+        const { data, error } = await sb.auth.signUp({ email, password });
+        if (error) throw error;
+        if (!data.session) { setMode('in'); say($('authMsg'), 'Check your email to confirm your account, then log in.', 'ok'); }
+      } else {
+        const { error } = await sb.auth.signInWithPassword({ email, password });
+        if (error) throw error;
+      }
+    } catch (err) { say($('authMsg'), friendly(err), 'err'); }
+    $('go').disabled = false;
+  });
+  $('signOut').onclick = () => sb.auth.signOut();
+
+  sb.auth.onAuthStateChange((_event, session) => {
+    user = session ? session.user : null;
+    setTimeout(render, 0);               // never call the database from inside this callback
+  });
+  sb.auth.getSession().then(({ data }) => { user = data.session ? data.session.user : null; render(); });
+
+  function render() {
+    $('auth').hidden = !!user; $('app').hidden = !user; $('who').hidden = !user;
+    if (user) { $('whoMail').textContent = user.email; load(); }
+    else { $('list').textContent = ''; }
+  }
+
+  // ---------- my experiences ----------
+  async function load() {
+    const { data, error } = await sb.from('experiences')
+      .select('id,title,model_path,model_bytes,is_active,created_at').order('created_at', { ascending: false });
+    const list = $('list'); list.textContent = '';
+    if (error) { const p = document.createElement('p'); p.className = 'msg err'; p.textContent = friendly(error); list.appendChild(p); return; }
+    if (!data.length) { const p = document.createElement('p'); p.className = 'empty'; p.textContent = 'Nothing here yet.'; list.appendChild(p); return; }
+    data.forEach((x) => list.appendChild(card(x)));
+  }
+
+  function shareLink(id) { return new URL('view.html?id=' + id, location.href).href; }
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); return true; } catch (_) {}
+    const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select();
+    let ok = false; try { ok = document.execCommand('copy'); } catch (_) {} t.remove(); return ok;
+  }
+
+  function card(x) {
+    const el = document.createElement('div'); el.className = 'item';
+    const name = document.createElement('div'); name.className = 'name'; name.textContent = x.title;
+    const meta = document.createElement('div'); meta.className = 'meta';
+    const mb = x.model_bytes ? (x.model_bytes / 1048576).toFixed(1) + ' MB \u00b7 ' : '';
+    meta.append(mb);
+    const st = document.createElement('span'); st.textContent = x.is_active ? 'Sharing on' : 'Sharing paused'; if (!x.is_active) st.className = 'off';
+    meta.append(st);
+    const row = document.createElement('div'); row.className = 'row';
+
+    const copy = document.createElement('button'); copy.textContent = 'Copy link';
+    copy.onclick = async () => { const ok = await copyText(shareLink(x.id)); copy.textContent = ok ? 'Copied' : 'Could not copy'; setTimeout(() => (copy.textContent = 'Copy link'), 1800); };
+    const open = document.createElement('a'); open.className = 'btn'; open.textContent = 'Open'; open.href = shareLink(x.id); open.target = '_blank'; open.rel = 'noopener';
+    const pause = document.createElement('button'); pause.textContent = x.is_active ? 'Pause' : 'Resume';
+    pause.onclick = async () => {
+      pause.disabled = true;
+      const { error } = await sb.from('experiences').update({ is_active: !x.is_active }).eq('id', x.id);
+      if (error) { pause.disabled = false; say($('newMsg'), friendly(error), 'err'); } else load();
+    };
+    const del = document.createElement('button'); del.className = 'danger'; del.textContent = 'Delete';
+    del.onclick = async () => {
+      if (!confirm('Delete "' + x.title + '"? Its link will stop working.')) return;
+      del.disabled = true;
+      const { error } = await sb.from('experiences').delete().eq('id', x.id);
+      if (error) { del.disabled = false; say($('newMsg'), friendly(error), 'err'); return; }
+      await sb.storage.from('models').remove([x.model_path]);
+      load();
+    };
+    row.append(copy, open, pause, del);
+    el.append(name, meta, row);
+    return el;
+  }
+
+  // ---------- create a new experience ----------
+  $('file').onchange = () => { const f = $('file').files[0]; $('fileName').textContent = f ? f.name : 'Choose a .glb model'; say($('newMsg'), ''); };
+
+  $('create').onclick = async () => {
+    const title = $('title').value.trim(), file = $('file').files[0], msg = $('newMsg');
+    if (!title) return say(msg, 'Give it a name.', 'err');
+    if (!file) return say(msg, 'Choose a .glb model.', 'err');
+    $('create').disabled = true; say(msg, 'Checking the model...');
+    try {
+      const problem = await window.checkGlb(file);
+      if (problem) throw new Error(problem);
+      say(msg, 'Uploading...');
+      const path = user.id + '/' + uuid() + '.glb';
+      const up = await sb.storage.from('models').upload(path, file, { contentType: 'model/gltf-binary', upsert: false });
+      if (up.error) throw up.error;
+      const ins = await sb.from('experiences')
+        .insert({ title, model_path: path, model_bytes: file.size, marker_id: window.SB_MARKER_ID }).select('id').single();
+      if (ins.error) { await sb.storage.from('models').remove([path]); throw ins.error; }
+      $('title').value = ''; $('file').value = ''; $('fileName').textContent = 'Choose a .glb model';
+      say(msg, 'Created. Tap Copy link to share it.', 'ok');
+      load();
+    } catch (err) { say(msg, friendly(err), 'err'); }
+    $('create').disabled = false;
+  };
+</script>
+</body>
+</html>
