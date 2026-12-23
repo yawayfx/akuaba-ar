@@ -3,90 +3,120 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AR Models</title>
+<title>Sankofa AR</title>
 <script type="module" src="https://cdn.jsdelivr.net/npm/@google/model-viewer@3.5.0/dist/model-viewer.min.js"></script>
 <style>
-  body { margin: 0; font-family: Arial, sans-serif; background: #f4f4f4; }
-  h1 { font-size: 20px; text-align: center; margin: 12px; }
-  #chips { display: flex; gap: 8px; overflow-x: auto; padding: 4px 12px 10px; -webkit-overflow-scrolling: touch; }
-  #chips button { flex: 0 0 auto; border: 2px solid #ff8800; background: #fff; color: #333; border-radius: 20px; padding: 9px 16px; font-size: 15px; }
-  #chips button.on { background: #ff8800; color: #fff; }
-  model-viewer { width: 100%; height: 56vh; background: #ddd; --poster-color: #ddd; }
-  button[slot="ar-button"] {
-    position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%);
-    background: #ff8800; color: #fff; border: none; border-radius: 24px;
-    padding: 14px 24px; font-size: 18px; white-space: nowrap;
-  }
-  p { text-align: center; font-size: 13px; color: #444; margin: 8px 12px; }
-  #warn { display: none; margin: 8px 12px; padding: 10px 12px; border-radius: 10px;
-    background: #fff3cd; color: #5c4400; font-size: 14px; text-align: center; }
-  #warn button { margin-top: 8px; background: #ff8800; color: #fff; border: 0; border-radius: 18px; padding: 8px 18px; font-size: 14px; }
-  #warn a { color: #5c4400; font-weight: bold; }
-  #noar { display: none; }
+  :root { --o: #ff8800; --ink: #222; --mut: #777; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Arial, sans-serif; background: #f6f6f4; color: var(--ink); }
+
+  /* top bar */
+  .top { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 10px; background: #fff; border-bottom: 1px solid #ececec; }
+  .brand { font-weight: 700; font-size: 19px; color: var(--ink); text-decoration: none; }
+  .brand b { color: var(--o); }
+  nav { display: flex; gap: 8px; }
+  nav a { text-decoration: none; font-size: 15px; line-height: 1; border-radius: 20px; padding: 10px 16px; border: 1.5px solid #d8d8d8; background: #fff; color: var(--ink); }
+  nav a.solid { background: var(--o); border-color: var(--o); color: #fff; }
+
+  main { max-width: 720px; margin: 0 auto; padding: 14px 16px 6px; }
+
+  /* model buttons */
+  #chips { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 12px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  #chips::-webkit-scrollbar { display: none; }
+  #chips button { flex: 0 0 auto; border: 1.5px solid #e0e0e0; background: #fff; color: #444; border-radius: 20px; padding: 9px 16px; font-size: 15px; font-family: inherit; cursor: pointer; }
+  #chips button.on { background: #222; border-color: #222; color: #fff; }
+
+  /* preview */
+  .stage { background: linear-gradient(#f1f0ed, #e3e1dc); border-radius: 18px; overflow: hidden; }
+  model-viewer { display: block; width: 100%; height: min(58vh, 520px); background: transparent; --poster-color: transparent; }
+
+  /* actions */
+  .actions { display: flex; gap: 10px; margin: 14px 0 6px; }
+  .btn { flex: 1; text-align: center; text-decoration: none; border-radius: 26px; padding: 15px 14px; font-size: 17px; font-family: inherit; border: 2px solid var(--o); cursor: pointer; }
+  .btn.primary { background: var(--o); color: #fff; }
+  .btn.ghost { background: #fff; color: #b86200; }
+
+  #warn { display: none; margin: 10px 0 0; padding: 10px 12px; border-radius: 12px; background: #fff3cd; color: #5c4400; font-size: 14px; text-align: center; }
+  #warn button { margin-left: 8px; background: var(--o); color: #fff; border: 0; border-radius: 16px; padding: 7px 14px; font-size: 14px; }
+
+  footer { max-width: 720px; margin: 0 auto; padding: 14px 16px 30px; text-align: center; font-size: 12px; color: var(--mut); line-height: 1.6; }
+  footer a { color: var(--mut); }
+  [hidden] { display: none !important; }
 </style>
 </head>
 <body>
-  <h1>Choose a model</h1>
-  <div id="chips"></div>
+  <header class="top">
+    <a class="brand" href="./">Sankofa <b>AR</b></a>
+    <nav id="nav">
+      <a href="studio.html">Log in</a>
+      <a class="solid" href="studio.html#signup">Sign up</a>
+    </nav>
+  </header>
 
-  <div id="warn"></div>
+  <main>
+    <div id="chips"></div>
 
-  <!-- ios-src = native iPhone file. Without it, iPhones must convert the model on the fly,
-       which is the usual reason the doll fails to appear. -->
-  <model-viewer id="mv" src="doll.glb" ios-src="doll.usdz" alt="Akuaba doll"
-    ar ar-modes="webxr scene-viewer quick-look"
-    ar-placement="floor" ar-scale="auto"
-    camera-controls auto-rotate shadow-intensity="1" interaction-prompt="none">
-    <button slot="ar-button">View in AR</button>
-  </model-viewer>
+    <div class="stage">
+      <!-- ios-src = native iPhone file (only the doll has one). The AR button is our own, below. -->
+      <model-viewer id="mv" src="doll.glb" ios-src="doll.usdz" alt="Akuaba doll"
+        ar ar-modes="webxr scene-viewer quick-look" ar-placement="floor" ar-scale="auto"
+        camera-controls auto-rotate shadow-intensity="1" interaction-prompt="none">
+        <button slot="ar-button" style="display:none" aria-hidden="true"></button>
+      </model-viewer>
+    </div>
 
-  <p>Tap "View in AR", sweep your phone over a well-lit table, then tap to place the model.</p>
-  <p><a id="markerlink" href="marker.html" style="display:inline-block;background:#333;color:#fff;text-decoration:none;border-radius:20px;padding:10px 18px;font-size:15px">Use the printed marker (steadier)</a></p>
-  <p><a href="studio.html" style="display:inline-block;border:2px solid #333;color:#333;text-decoration:none;border-radius:20px;padding:8px 16px;font-size:15px">Log in / Make your own AR</a></p>
-  <p id="noar">AR is not available in this browser. On iPhone, open this page in Safari. On Android, use Chrome. You can still turn the model above with your finger.</p>
-  <p id="credit"></p>
+    <div class="actions">
+      <a id="markerlink" class="btn primary" href="marker.html">View in AR</a>
+      <button id="tableAr" class="btn ghost" type="button" hidden>On a table</button>
+    </div>
+    <div id="warn"></div>
+  </main>
+
+  <footer>
+    <div id="credit"></div>
+    <div><a href="akuaba-marker-A4.pdf" target="_blank" rel="noopener">Print the marker</a></div>
+  </footer>
 
 <script src="models.js"></script>
 <script>
+  const $ = (id) => document.getElementById(id);
   const ua = navigator.userAgent;
   const isIOS = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   // On iPhone only real Safari can open AR Quick Look. Chrome, Firefox, Edge and in-app browsers cannot.
   const notSafari = /CriOS|FxiOS|EdgiOS|OPiOS|GSA\/|FBAN|FBAV|Instagram|Line\/|WhatsApp|Snapchat|TikTok|MicroMessenger|Classroom|; wv\)/i.test(ua);
-  const warn = document.getElementById('warn');
+  const warn = $('warn'), mv = $('mv'), tableAr = $('tableAr');
 
+  // top bar: someone who is already logged in sees "My AR" instead of Log in / Sign up
+  try {
+    if (Object.keys(localStorage).some((k) => /^sb-.+-auth-token$/.test(k))) {
+      $('nav').innerHTML = '<a class="solid" href="studio.html">My AR</a>';
+    }
+  } catch (_) {}
+
+  function showWarn(text) { warn.style.display = 'block'; warn.textContent = text; }
   if (isIOS && notSafari) {
     warn.style.display = 'block';
-    warn.innerHTML = 'On iPhone, AR only works in <b>Safari</b>. Copy this link and paste it into Safari.<br>' +
-      '<button id="copy">Copy link</button>';
-    document.getElementById('copy').onclick = async (e) => {
-      try { await navigator.clipboard.writeText(location.href); e.target.textContent = 'Copied! Open Safari and paste'; }
-      catch (_) { prompt('Copy this link:', location.href); }
-    };
+    warn.textContent = 'On iPhone, AR only works in Safari. ';
+    const b = document.createElement('button'); b.textContent = 'Copy link';
+    b.onclick = async () => { try { await navigator.clipboard.writeText(location.href); b.textContent = 'Copied. Paste it in Safari'; } catch (_) { prompt('Copy this link:', location.href); } };
+    warn.appendChild(b);
   } else if (location.protocol !== 'https:' && location.hostname !== 'localhost') {
-    warn.style.display = 'block';
-    warn.textContent = 'This page must be opened with https:// for AR to work.';
+    showWarn('This page must be opened with https:// for AR to work.');
   }
 
-  const mv = document.getElementById('mv');
+  // "On a table" only appears when this phone can do it
   mv.addEventListener('load', () => {
     if (warn.dataset.err) { warn.style.display = 'none'; delete warn.dataset.err; }
-    // give model-viewer a moment to work out which AR mode is possible
-    setTimeout(() => { if (!mv.canActivateAR) document.getElementById('noar').style.display = 'block'; }, 1500);
+    setTimeout(() => { tableAr.hidden = !mv.canActivateAR; }, 1500);
   });
-  mv.addEventListener('error', () => {
-    warn.style.display = 'block'; warn.dataset.err = '1';
-    warn.textContent = 'This model could not be loaded. Check its .glb file is uploaded next to this page.';
-  });
-  mv.addEventListener('ar-status', (e) => {
-    if (e.detail.status === 'failed') {
-      warn.style.display = 'block';
-      warn.innerHTML = 'AR could not start. Make sure camera access is allowed for Safari, then try again.';
-    }
-  });
+  mv.addEventListener('error', () => { showWarn('This model could not be loaded.'); warn.dataset.err = '1'; });
+  mv.addEventListener('ar-status', (e) => { if (e.detail && e.detail.status === 'failed') showWarn('AR could not start. Allow camera access and try again.'); });
+  tableAr.onclick = () => { if (mv.canActivateAR) mv.activateAR(); };
 
-  // ---- choose the model (list lives in models.js) ----
+  // ---- choose the model (the list lives in models.js) ----
   const MODELS = window.MODELS || [{ id: 'doll', name: 'Akuaba doll', file: 'doll.glb', usdz: 'doll.usdz' }];
-  const chips = document.getElementById('chips'), credit = document.getElementById('credit'), markerlink = document.getElementById('markerlink');
+  const chips = $('chips'), credit = $('credit'), markerlink = $('markerlink');
   function choose(i) {
     const m = MODELS[i];
     mv.setAttribute('src', m.file);
@@ -97,9 +127,7 @@
     [...chips.children].forEach((b, j) => b.classList.toggle('on', j === i));
     try { localStorage.setItem('arModel', m.id); } catch (_) {}
   }
-  MODELS.forEach((m, i) => {
-    const b = document.createElement('button'); b.textContent = m.name; b.onclick = () => choose(i); chips.appendChild(b);
-  });
+  MODELS.forEach((m, i) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = m.name; b.onclick = () => choose(i); chips.appendChild(b); });
   if (MODELS.length < 2) chips.style.display = 'none';
   let first = 0;
   try { const s = localStorage.getItem('arModel'); const f = MODELS.findIndex((m) => m.id === s); if (f >= 0) first = f; } catch (_) {}
