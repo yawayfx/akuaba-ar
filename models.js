@@ -16,4 +16,5 @@ window.MODELS = [
   { id: 'pot',   name: 'Pot',                 file: 'pot.glb',                 scale: 2,
     credit: 'Pot 3D scanned by raguramkgr, Sketchfab, CC BY (simplified)' },
   { id: 'elorm', name: 'Elorm',               file: 'elorm.glb',               scale: 0.4 },
+  { id: 'adom',  name: 'Adom Cocoa Stand',    file: 'adom_cocoa_stand.glb',    scale: 0.7 },
 ];
