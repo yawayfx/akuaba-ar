@@ -17,4 +17,7 @@ window.MODELS = [
     credit: 'Pot 3D scanned by raguramkgr, Sketchfab, CC BY (simplified)' },
   { id: 'elorm', name: 'Elorm',               file: 'elorm.glb',               scale: 0.4 },
   { id: 'adom',  name: 'Adom Cocoa Stand',    file: 'adom_cocoa_stand.glb',    scale: 0.7 },
+  { id: 'packaging1',     name: 'Packaging Lesson 1',      file: 'packaging_ar_lesson_1.glb',   scale: 0.7 },
+  { id: 'mielle',         name: 'Mielle Label Lesson',     file: 'mielle_label_ar_lesson.glb' },
+  { id: 'packagingstill', name: 'Packaging Still Model 1', file: 'packaging_still_model_1.glb' },
 ];
