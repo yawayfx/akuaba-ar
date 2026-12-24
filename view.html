@@ -93,7 +93,28 @@
     model.addEventListener('model-error', () => say('Could not load this model.', 'bad'));
     marker.addEventListener('markerFound', () => say(loaded ? 'Marker found. Walk around to look at the model.' : 'Marker found. Loading the model...', 'found'));
     marker.addEventListener('markerLost', () => say('Marker lost. Point the camera back at the printed marker.'));
-    addEventListener('camera-error', () => say('Camera blocked. Allow camera access for this site in your browser settings, then reload.', 'bad'));
+
+    // ---- camera start-up help ----
+    // Some phones leave the camera picture paused/black after you allow it, and the AR library hides its error in black text on a black page.
+      let camFailed = false;
+    const camVideo = () => document.getElementById('arjs-video') || document.querySelector('video');
+    function wakeCamera() {
+      const v = camVideo();
+      if (v && v.srcObject) { v.muted = true; v.setAttribute('playsinline', ''); if (v.paused) v.play().catch(() => {}); }
+    }
+    addEventListener('camera-init', () => [0, 300, 1000, 2500].forEach((t) => setTimeout(wakeCamera, t)));
+    addEventListener('touchstart', wakeCamera, { passive: true });
+    addEventListener('click', wakeCamera);
+    addEventListener('camera-error', () => { camFailed = true; setTimeout(() => {
+      const p = document.getElementById('error-popup');
+      const name = p && (p.textContent.match(/Name:\s*(\S+)/) || [])[1];
+      if (p) p.style.display = 'none';
+      say('Camera error' + (name ? ': ' + name : '') + '. Close other apps or tabs using the camera, then reload.', 'bad');
+    }, 1500); });
+    setTimeout(() => {
+      const v = camVideo();
+      if (!camFailed && (!v || !v.videoWidth || v.paused)) say('Camera not showing. Tap the screen once. If it stays black, close other apps or tabs using the camera and reload. In WhatsApp, Instagram or Facebook, open the link in Safari or Chrome.', 'bad');
+    }, 8000);
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) say('This browser cannot use the camera. On iPhone open this link in Safari.', 'bad');
     model.setAttribute('gltf-model', 'url(' + url + ')');
   }

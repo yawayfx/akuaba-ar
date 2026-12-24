@@ -90,6 +90,29 @@
   doll.addEventListener('model-error', () => { if (pick) pick.disabled = false; hint.textContent = 'Could not load ' + current.file + '. Check it is uploaded next to this page.'; });
   addEventListener('camera-error', () => { hint.textContent = 'Camera blocked. Allow camera access for this site in Safari settings, then reload.'; });
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) hint.textContent = 'This browser cannot use the camera. On iPhone open this page in Safari.';
+  const say = (t) => { hint.textContent = t; hint.classList.remove('found'); };
+
+  // ---- camera start-up help ----
+  // Some phones leave the camera picture paused/black after you allow it, and the AR library hides its error in black text on a black page.
+  let camFailed = false;
+  const camVideo = () => document.getElementById('arjs-video') || document.querySelector('video');
+  function wakeCamera() {
+    const v = camVideo();
+    if (v && v.srcObject) { v.muted = true; v.setAttribute('playsinline', ''); if (v.paused) v.play().catch(() => {}); }
+  }
+  addEventListener('camera-init', () => [0, 300, 1000, 2500].forEach((t) => setTimeout(wakeCamera, t)));
+  addEventListener('touchstart', wakeCamera, { passive: true });
+  addEventListener('click', wakeCamera);
+  addEventListener('camera-error', () => { camFailed = true; setTimeout(() => {
+    const p = document.getElementById('error-popup');
+    const name = p && (p.textContent.match(/Name:\s*(\S+)/) || [])[1];
+    if (p) p.style.display = 'none';
+    say('Camera error' + (name ? ': ' + name : '') + '. Close other apps or tabs using the camera, then reload.');
+  }, 1500); });
+  setTimeout(() => {
+    const v = camVideo();
+    if (!camFailed && (!v || !v.videoWidth || v.paused)) say('Camera not showing. Tap the screen once. If it stays black, close other apps or tabs using the camera and reload. In WhatsApp, Instagram or Facebook, open the link in Safari or Chrome.');
+  }, 8000);
 
   // ---- load the model: ONE download at a time (the AR library cannot cancel a download once it starts) ----
   function loadModel(m) {
