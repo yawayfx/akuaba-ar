@@ -34,6 +34,7 @@
   .item .meta .off { color: #b26a00; font-weight: bold; }
   .item .row { display: flex; flex-wrap: wrap; gap: 8px; }
   .item a.btn { display: inline-flex; align-items: center; height: 40px; border-radius: 22px; padding: 0 16px; background: #ff8800; color: #fff; text-decoration: none; font-size: 15px; }
+  .item a.btn.dark { background: #333; }
   .empty { text-align: center; color: #888; font-size: 14px; padding: 18px 0; }
   [hidden] { display: none !important; }
 </style>
@@ -76,10 +77,11 @@
 <script src="lib/supabase.js"></script>
 <script src="config.js"></script>
 <script src="glbcheck.js"></script>
+<script src="markers.js"></script>
 <script>
   const sb = window.supabase.createClient(window.SB_URL, window.SB_KEY);
   const $ = (id) => document.getElementById(id);
-  let mode = 'in', user = null;
+  let mode = 'in', user = null, mine = [];
 
   function say(el, text, kind) { el.textContent = text || ''; el.className = 'msg' + (kind ? ' ' + kind : ''); }
   function friendly(err) {
@@ -144,8 +146,9 @@
   // ---------- my experiences ----------
   async function load() {
     const { data, error } = await sb.from('experiences')
-      .select('id,title,model_path,model_bytes,is_active,created_at').order('created_at', { ascending: false });
+      .select('id,title,model_path,model_bytes,marker_id,is_active,created_at').order('created_at', { ascending: false });
     const list = $('list'); list.textContent = '';
+    mine = error ? [] : data;
     if (error) { const p = document.createElement('p'); p.className = 'msg err'; p.textContent = friendly(error); list.appendChild(p); return; }
     if (!data.length) { const p = document.createElement('p'); p.className = 'empty'; p.textContent = 'Nothing here yet.'; list.appendChild(p); return; }
     data.forEach((x) => list.appendChild(card(x)));
@@ -170,6 +173,7 @@
 
     const copy = document.createElement('button'); copy.textContent = 'Copy link';
     copy.onclick = async () => { const ok = await copyText(shareLink(x.id)); copy.textContent = ok ? 'Copied' : 'Could not copy'; setTimeout(() => (copy.textContent = 'Copy link'), 1800); };
+    const cardLink = document.createElement('a'); cardLink.className = 'btn dark'; cardLink.textContent = 'Print card'; cardLink.href = 'card.html?id=' + x.id;
     const open = document.createElement('a'); open.className = 'btn'; open.textContent = 'Open'; open.href = shareLink(x.id); open.target = '_blank'; open.rel = 'noopener';
     const pause = document.createElement('button'); pause.textContent = x.is_active ? 'Pause' : 'Resume';
     pause.onclick = async () => {
@@ -186,7 +190,7 @@
       await sb.storage.from('models').remove([x.model_path]);
       load();
     };
-    row.append(copy, open, pause, del);
+    row.append(copy, open, cardLink, pause, del);
     el.append(name, meta, row);
     return el;
   }
@@ -207,7 +211,7 @@
       const up = await sb.storage.from('models').upload(path, file, { contentType: 'model/gltf-binary', upsert: false });
       if (up.error) throw up.error;
       const ins = await sb.from('experiences')
-        .insert({ title, model_path: path, model_bytes: file.size, marker_id: window.SB_MARKER_ID }).select('id').single();
+        .insert({ title, model_path: path, model_bytes: file.size, marker_id: window.pickMarkerId(mine.map((m) => m.marker_id)) }).select('id').single();
       if (ins.error) { await sb.storage.from('models').remove([path]); throw ins.error; }
       $('title').value = ''; $('file').value = ''; $('fileName').textContent = 'Choose a .glb model';
       say(msg, 'Created. Tap Copy link to share it.', 'ok');

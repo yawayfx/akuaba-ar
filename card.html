@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sankofa AR card</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Arial, sans-serif; background: #f6f6f4; color: #222; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 10px; background: #fff; border-bottom: 1px solid #ececec; }
+  .brand { font-weight: 700; font-size: 19px; color: #222; text-decoration: none; }
+  .brand b { color: #ff8800; }
+  .top a.back { font-size: 15px; color: #222; text-decoration: none; border: 1.5px solid #d8d8d8; border-radius: 20px; padding: 9px 16px; line-height: 1; }
+  main { max-width: 520px; margin: 0 auto; padding: 16px; text-align: center; }
+  #msg { min-height: 20px; font-size: 15px; color: #555; margin: 4px 0 10px; }
+  #msg.err { color: #b00020; }
+  #preview { display: block; width: 100%; height: auto; background: #fff; border-radius: 6px; box-shadow: 0 1px 8px rgba(0,0,0,.15); }
+  .actions { display: flex; gap: 10px; margin: 16px 0 8px; }
+  .btn { flex: 1; border: 2px solid #ff8800; border-radius: 26px; padding: 14px; font-size: 17px; font-family: inherit; cursor: pointer; background: #fff; color: #b86200; }
+  .btn.primary { background: #ff8800; color: #fff; }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .hint { font-size: 13px; color: #777; margin: 4px 0 0; }
+  #printArea { display: none; }
+  [hidden] { display: none !important; }
+  @media print {
+    @page { size: A4; margin: 0; }
+    body { background: #fff; }
+    body > *:not(#printArea) { display: none !important; }
+    #printArea { display: block; }
+    #printArea img { display: block; width: 210mm; height: 297mm; }
+  }
+</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="./">Sankofa <b>AR</b></a>
+  <a class="back" href="studio.html">My AR</a>
+</header>
+
+<main>
+  <p id="msg">Loading...</p>
+  <canvas id="preview" hidden></canvas>
+  <div class="actions" id="actions" hidden>
+    <button id="download" class="btn primary" type="button">Download</button>
+    <button id="print" class="btn" type="button">Print</button>
+  </div>
+  <p class="hint" id="hint" hidden>Print at 100% size, so the black square measures 15 cm.</p>
+</main>
+<div id="printArea"></div>
+
+<script src="lib/supabase.js"></script>
+<script src="lib/qrcode.js"></script>
+<script src="config.js"></script>
+<script src="markers.js"></script>
+<script src="cardrender.js"></script>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const id = new URLSearchParams(location.search).get('id');
+  let title = 'ar';
+
+  function fail(text) { $('msg').textContent = text; $('msg').className = 'err'; }
+
+  async function start() {
+    if (!id || !UUID.test(id)) return fail('This link is not valid.');
+    const sb = window.supabase.createClient(window.SB_URL, window.SB_KEY);
+    let exp;
+    try {
+      const { data, error } = await sb.rpc('get_experience', { p_id: id });
+      if (error) throw error;
+      exp = data && data[0];
+    } catch (e) { return fail('Could not load this AR. Check your internet and try again.'); }
+    if (!exp) return fail('This AR is not available. Sharing may be paused or the AR deleted.');
+
+    title = exp.title;
+    const link = new URL('view.html?id=' + id, location.href).href;
+    const canvas = $('preview');
+    try { window.renderCard(canvas, { title: exp.title, link: link, markerId: parseInt(exp.marker_id, 10) }); }
+    catch (e) { return fail('Could not draw the card.'); }
+    $('msg').textContent = exp.title; $('msg').className = '';
+    canvas.hidden = false; $('actions').hidden = false; $('hint').hidden = false;
+  }
+
+  $('download').onclick = () => {
+    $('preview').toBlob((blob) => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = (title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'ar') + '-card.png';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    }, 'image/png');
+  };
+
+  $('print').onclick = () => {
+    const img = new Image();
+    img.onload = () => { $('printArea').textContent = ''; $('printArea').appendChild(img); window.print(); };
+    img.src = $('preview').toDataURL('image/png');
+  };
+
+  start();
+</script>
+</body>
+</html>
