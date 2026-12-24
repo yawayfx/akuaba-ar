@@ -31,7 +31,7 @@
   arjs="sourceType: webcam; trackingMethod: best; detectionMode: mono_and_matrix; matrixCodeType: 3x3; debugUIEnabled: false; cameraParametersUrl: lib/camera_para.dat; maxDetectionRate: 60;">
   <a-marker id="marker" type="barcode" value="20" smooth="true" smoothCount="8" smoothTolerance="0.01" smoothThreshold="4">
     <!-- 1 unit = the width of the printed black square. Scale is set in the script below. -->
-    <a-entity id="spin"><a-entity id="doll" gltf-model="url(doll.glb)"></a-entity></a-entity>
+    <a-entity id="spin"><a-entity id="doll"></a-entity></a-entity>
   </a-marker>
   <a-entity camera></a-entity>
 </a-scene>
@@ -82,35 +82,40 @@
   document.addEventListener('gesturestart', (e) => e.preventDefault());
 
   const hint = document.getElementById('hint');
+  let loaded = false, switched = false, pick = null;
+  const FOUND = 'Marker found. Walk around the table to look at the model.';
   const marker = document.getElementById('marker');
-  marker.addEventListener('markerFound', () => { hint.textContent = 'Marker found. Walk around the table to look at the model.'; hint.classList.add('found'); });
+  marker.addEventListener('markerFound', () => { hint.textContent = loaded ? FOUND : 'Marker found. Loading the model...'; hint.classList.add('found'); });
   marker.addEventListener('markerLost', () => { hint.textContent = 'Marker lost. Point the camera back at the printed marker.'; hint.classList.remove('found'); });
-  doll.addEventListener('model-error', () => { hint.textContent = 'Could not load ' + current.file + '. Check it is uploaded next to this page.'; });
+  doll.addEventListener('model-error', () => { if (pick) pick.disabled = false; hint.textContent = 'Could not load ' + current.file + '. Check it is uploaded next to this page.'; });
   addEventListener('camera-error', () => { hint.textContent = 'Camera blocked. Allow camera access for this site in Safari settings, then reload.'; });
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) hint.textContent = 'This browser cannot use the camera. On iPhone open this page in Safari.';
 
-  // ---- choose which model stands on the marker (only shown when there is more than one) ----
-  let switched = false;
-  function setModel(m) {
-    current = m; k = 1; yaw = 0; apply();
-    switched = true;
-    hint.textContent = 'Loading ' + m.name + '...';
+  // ---- load the model: ONE download at a time (the AR library cannot cancel a download once it starts) ----
+  function loadModel(m) {
+    current = m; loaded = false; if (pick) pick.disabled = true;
     doll.setAttribute('gltf-model', 'url(' + encodeURI(m.file) + ')');
   }
+  function setModel(m) {
+    k = 1; yaw = 0; current = m; apply(); switched = true;
+    hint.textContent = 'Loading ' + m.name + '...';
+    loadModel(m);
+  }
   doll.addEventListener('model-loaded', () => {
-    if (!switched) return;
-    hint.textContent = (marker.object3D && marker.object3D.visible) ? 'Marker found. Walk around the table to look at the model.' : 'Point the camera at the printed marker.';
+    loaded = true; if (pick) pick.disabled = false;
+    if (marker.object3D && marker.object3D.visible) { hint.textContent = FOUND; hint.classList.add('found'); }
+    else if (switched) hint.textContent = 'Point the camera at the printed marker.';
   });
-  if (current.file !== 'doll.glb') doll.setAttribute('gltf-model', 'url(' + encodeURI(current.file) + ')');
   if (MODELS.length > 1) {
-    const picker = document.getElementById('picker'), pick = document.getElementById('pick'), bar = document.getElementById('bar');
+    const picker = document.getElementById('picker'), bar = document.getElementById('bar'); pick = document.getElementById('pick');
     MODELS.forEach((m, i) => { const o = document.createElement('option'); o.value = i; o.textContent = m.name; pick.appendChild(o); });
     pick.value = String(MODELS.indexOf(current));
     picker.style.display = 'flex';
     const place = () => { picker.style.bottom = bar.offsetHeight + 'px'; };
     place(); addEventListener('load', place); addEventListener('resize', place); addEventListener('orientationchange', place);
-    pick.addEventListener('change', () => setModel(MODELS[+pick.value]));
+    pick.addEventListener('change', () => { const m = MODELS[+pick.value]; if (pick.disabled || m === current) return; setModel(m); });
   }
+  loadModel(current);
 </script>
 </body>
 </html>
