@@ -36,6 +36,9 @@
   .btn { flex: 1; text-align: center; text-decoration: none; border-radius: 26px; padding: 15px 14px; font-size: 17px; font-family: inherit; border: 2px solid var(--o); cursor: pointer; }
   .btn.primary { background: var(--o); color: #fff; }
   .btn.ghost { background: #fff; color: #b86200; }
+  .btn.wait { opacity: .55; pointer-events: none; }
+  #alt { margin: 8px 0 0; text-align: center; font-size: 13px; }
+  #alt a { color: #888; }
 
   #warn { display: none; margin: 10px 0 0; padding: 10px 12px; border-radius: 12px; background: #fff3cd; color: #5c4400; font-size: 14px; text-align: center; }
   #warn button { margin-left: 8px; background: var(--o); color: #fff; border: 0; border-radius: 16px; padding: 7px 14px; font-size: 14px; }
@@ -67,9 +70,9 @@
     </div>
 
     <div class="actions">
-      <a id="markerlink" class="btn primary" href="marker.html">View in AR</a>
-      <button id="tableAr" class="btn ghost" type="button" hidden>On a table</button>
+      <a id="go" class="btn primary" href="marker.html" data-mode="checking">View in AR</a>
     </div>
+    <p id="alt" hidden><a id="altlink" href="marker.html">Use the printed marker instead</a></p>
     <div id="warn"></div>
   </main>
 
@@ -83,9 +86,13 @@
   const $ = (id) => document.getElementById(id);
   const ua = navigator.userAgent;
   const isIOS = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  // On iPhone only real Safari can open AR Quick Look. Chrome, Firefox, Edge and in-app browsers cannot.
-  const notSafari = /CriOS|FxiOS|EdgiOS|OPiOS|GSA\/|FBAN|FBAV|Instagram|Line\/|WhatsApp|Snapchat|TikTok|MicroMessenger|Classroom|; wv\)/i.test(ua);
-  const warn = $('warn'), mv = $('mv'), tableAr = $('tableAr');
+  const iosOtherBrowser = /CriOS|FxiOS|EdgiOS|OPiOS|GSA\//.test(ua);                       // Chrome, Firefox, Edge, Opera or the Google app on iPhone
+  const inApp = /FBAN|FBAV|Instagram|Line\/|WhatsApp|Snapchat|TikTok|MicroMessenger|Classroom|; wv\)/i.test(ua);   // browsers built into other apps
+  const isAndroid = /Android/i.test(ua);
+  const warn = $('warn'), mv = $('mv'), go = $('go'), alt = $('alt'), altlink = $('altlink');
+
+  const MV_WAIT = 6000;        // how long (ms) to wait for the phone's built-in AR to say it is ready
+  const LAUNCH_LOCK = 1500;    // after a tap, ignore extra taps for this long (ms)
 
   // top bar: someone who is already logged in sees "My AR" instead of Log in / Sign up
   try {
@@ -95,43 +102,108 @@
   } catch (_) {}
 
   function showWarn(text) { warn.style.display = 'block'; warn.textContent = text; }
-  if (isIOS && notSafari) {
+  if (inApp) {
     warn.style.display = 'block';
-    warn.textContent = 'On iPhone, AR only works in Safari. ';
+    warn.textContent = 'Open this page in Safari or Chrome for AR. ';
     const b = document.createElement('button'); b.textContent = 'Copy link';
-    b.onclick = async () => { try { await navigator.clipboard.writeText(location.href); b.textContent = 'Copied. Paste it in Safari'; } catch (_) { prompt('Copy this link:', location.href); } };
+    b.onclick = async () => { try { await navigator.clipboard.writeText(location.href); b.textContent = 'Copied'; } catch (_) { prompt('Copy this link:', location.href); } };
     warn.appendChild(b);
   } else if (location.protocol !== 'https:' && location.hostname !== 'localhost') {
     showWarn('This page must be opened with https:// for AR to work.');
   }
 
-  // "On a table" only appears when this phone can do it
+  // ================= ONE BUTTON, TWO WAYS =================
+  // "table"  = the phone's own AR (no marker needed). Used ONLY when this phone can really do it.
+  // "marker" = camera + printed marker (marker.html). Used on every other phone.
+  // The two never run together: a tap does exactly one of them.
+  const MODELS = window.MODELS || [{ id: 'doll', name: 'Akuaba doll', file: 'doll.glb', usdz: 'doll.usdz' }];
+  const state = { phone: 'checking', mvState: 'pending', mvReady: false, mvError: false, launching: false };
+  let cur = 0, lastSrc = null;
+
+  // 1. What kind of phone is this? (answered once)
+  async function detectPhone() {
+    if (inApp) return 'marker';                               // cannot open the phone's AR from inside another app
+    if (isIOS) return iosOtherBrowser ? 'marker' : 'ios';     // only real Safari can open AR Quick Look
+    if (isAndroid && navigator.xr && navigator.xr.isSessionSupported) {
+      try { return (await navigator.xr.isSessionSupported('immersive-ar')) ? 'android' : 'marker'; }   // true only if Google's AR is installed and supported
+      catch (_) { return 'marker'; }
+    }
+    return 'marker';                                          // laptops and everything else
+  }
+
+  // 2. Which way for the model that is selected right now?
+  function modeFor(m) {
+    if (state.phone === 'checking') return 'checking';
+    if (state.phone === 'marker') return 'marker';
+    if (state.phone === 'ios' && !m.usdz) return 'marker';    // iPhone table AR needs the model's own .usdz file
+    if (state.mvState === 'no' || state.mvError) return 'marker';
+    if (state.mvState === 'pending' || !state.mvReady) return 'wait';
+    return 'table';
+  }
+
+  function markerHref(m) { return 'marker.html?model=' + encodeURIComponent(m.id); }
+
+  function render() {
+    const m = MODELS[cur], mode = modeFor(m);
+    const busy = mode === 'checking' || mode === 'wait';
+    go.href = markerHref(m); altlink.href = markerHref(m);
+    go.dataset.mode = mode;
+    go.classList.toggle('wait', busy);
+    go.setAttribute('aria-disabled', busy ? 'true' : 'false');
+    go.textContent = mode === 'wait' ? 'Getting ready...' : 'View in AR';
+    alt.hidden = mode !== 'table';
+  }
+
+  // 3. The tap: table AR OR marker page, never both
+  go.addEventListener('click', (e) => {
+    const mode = go.dataset.mode;
+    if (mode === 'checking' || mode === 'wait') { e.preventDefault(); return; }
+    if (mode === 'table') {
+      e.preventDefault();                                     // stay on this page; the phone's AR opens on top
+      if (state.launching) return;
+      state.launching = true; setTimeout(() => { state.launching = false; }, LAUNCH_LOCK);
+      try { mv.activateAR(); } catch (_) { showWarn('Table AR could not start. Use the printed marker instead.'); }
+    }
+    // mode === 'marker': the link takes you to marker.html
+  });
+
+  // 4. Is the preview viewer ready, and does it say this phone can do AR?
+  function startMvPolling() {
+    const t0 = Date.now();
+    (function tick() {
+      if (mv.canActivateAR === true) { state.mvState = 'ok'; render(); return; }
+      if (Date.now() - t0 >= MV_WAIT) { state.mvState = 'no'; render(); return; }
+      setTimeout(tick, 250);
+    })();
+  }
   mv.addEventListener('load', () => {
     if (warn.dataset.err) { warn.style.display = 'none'; delete warn.dataset.err; }
-    setTimeout(() => { tableAr.hidden = !mv.canActivateAR; }, 1500);
+    state.mvReady = true; state.mvError = false;
+    if (state.mvState === 'no' && mv.canActivateAR === true) state.mvState = 'ok';   // it was just slow
+    render();
   });
-  mv.addEventListener('error', () => { showWarn('This model could not be loaded.'); warn.dataset.err = '1'; });
-  mv.addEventListener('ar-status', (e) => { if (e.detail && e.detail.status === 'failed') showWarn('AR could not start. Allow camera access and try again.'); });
-  tableAr.onclick = () => { if (mv.canActivateAR) mv.activateAR(); };
+  mv.addEventListener('error', () => { state.mvError = true; showWarn('This model could not be loaded.'); warn.dataset.err = '1'; render(); });
+  mv.addEventListener('ar-status', (e) => { if (e.detail && e.detail.status === 'failed') showWarn('Table AR could not start. You can use the printed marker instead.'); });
 
   // ---- choose the model (the list lives in models.js) ----
-  const MODELS = window.MODELS || [{ id: 'doll', name: 'Akuaba doll', file: 'doll.glb', usdz: 'doll.usdz' }];
-  const chips = $('chips'), credit = $('credit'), markerlink = $('markerlink');
+  const chips = $('chips'), credit = $('credit');
   function choose(i) {
-    const m = MODELS[i];
-    mv.setAttribute('src', m.file);
+    const m = MODELS[i]; cur = i;
+    if (m.file !== lastSrc) { lastSrc = m.file; state.mvReady = false; state.mvError = false; mv.setAttribute('src', m.file); }
     if (m.usdz) mv.setAttribute('ios-src', m.usdz); else mv.removeAttribute('ios-src');
     mv.setAttribute('alt', m.name);
-    markerlink.href = 'marker.html?model=' + encodeURIComponent(m.id);
     credit.textContent = m.credit ? 'Model: ' + m.credit + '.' : '';
     [...chips.children].forEach((b, j) => b.classList.toggle('on', j === i));
     try { localStorage.setItem('arModel', m.id); } catch (_) {}
+    render();
   }
   MODELS.forEach((m, i) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = m.name; b.onclick = () => choose(i); chips.appendChild(b); });
   if (MODELS.length < 2) chips.style.display = 'none';
   let first = 0;
   try { const s = localStorage.getItem('arModel'); const f = MODELS.findIndex((m) => m.id === s); if (f >= 0) first = f; } catch (_) {}
   choose(first);
+
+  detectPhone().then((p) => { state.phone = p; if (p === 'ios' || p === 'android') startMvPolling(); render(); });
 </script>
 </body>
 </html>
