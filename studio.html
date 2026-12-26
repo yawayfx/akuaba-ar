@@ -77,7 +77,7 @@
 <script src="lib/supabase.js"></script>
 <script src="config.js"></script>
 <script src="glbcheck.js"></script>
-<script src="markers.js"></script>
+<script src="glbnormalize.js"></script>
 <script>
   const sb = window.supabase.createClient(window.SB_URL, window.SB_KEY);
   const $ = (id) => document.getElementById(id);
@@ -173,7 +173,7 @@
 
     const copy = document.createElement('button'); copy.textContent = 'Copy link';
     copy.onclick = async () => { const ok = await copyText(shareLink(x.id)); copy.textContent = ok ? 'Copied' : 'Could not copy'; setTimeout(() => (copy.textContent = 'Copy link'), 1800); };
-    const cardLink = document.createElement('a'); cardLink.className = 'btn dark'; cardLink.textContent = 'Print card'; cardLink.href = 'card.html?id=' + x.id;
+    const cardLink = document.createElement('a'); cardLink.className = 'btn dark'; cardLink.textContent = 'QR card'; cardLink.href = 'card.html?id=' + x.id;
     const open = document.createElement('a'); open.className = 'btn'; open.textContent = 'Open'; open.href = shareLink(x.id); open.target = '_blank'; open.rel = 'noopener';
     const pause = document.createElement('button'); pause.textContent = x.is_active ? 'Pause' : 'Resume';
     pause.onclick = async () => {
@@ -206,12 +206,18 @@
     try {
       const problem = await window.checkGlb(file);
       if (problem) throw new Error(problem);
+      // make it stand on the table at a sensible size (a model that is already fine is not changed)
+      let toSend = file;
+      try {
+        const fixed = window.normalizeGlb(await file.arrayBuffer());
+        if (fixed && fixed.changed) toSend = new Blob([fixed.buffer], { type: 'model/gltf-binary' });
+      } catch (_) { toSend = file; }
       say(msg, 'Uploading...');
       const path = user.id + '/' + uuid() + '.glb';
-      const up = await sb.storage.from('models').upload(path, file, { contentType: 'model/gltf-binary', upsert: false });
+      const up = await sb.storage.from('models').upload(path, toSend, { contentType: 'model/gltf-binary', upsert: false });
       if (up.error) throw up.error;
       const ins = await sb.from('experiences')
-        .insert({ title, model_path: path, model_bytes: file.size, marker_id: window.pickMarkerId(mine.map((m) => m.marker_id)) }).select('id').single();
+        .insert({ title, model_path: path, model_bytes: toSend.size, marker_id: window.SB_MARKER_ID }).select('id').single();
       if (ins.error) { await sb.storage.from('models').remove([path]); throw ins.error; }
       $('title').value = ''; $('file').value = ''; $('fileName').textContent = 'Choose a .glb model';
       say(msg, 'Created. Tap Copy link to share it.', 'ok');

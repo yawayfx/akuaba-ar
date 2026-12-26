@@ -1,7 +1,7 @@
-// Draws the printable A4 card: the marker (15 cm), the title, and a QR code that opens the AR.
+// Draws the printable A4 share card: the title and a big QR code that opens the AR on someone's phone.
 // A4 at 300 dpi = 2481 x 3508 pixels. Used by card.html (browser) and by the tests.
 (function (root) {
-  var W = 2481, H = 3508, CM = 118.11;                       // pixels per centimetre at 300 dpi
+  var W = 2481, H = 3508;
 
   function wrapLines(ctx, text, maxWidth, maxLines) {
     var words = String(text).split(/\s+/).filter(Boolean), lines = [], line = '';
@@ -18,45 +18,41 @@
     return lines;
   }
 
-  // opts: { title, link, markerId }   deps (optional): { qrcode, drawMarker }
+  // opts: { title, link }   deps (optional): { qrcode }
   function renderCard(canvas, opts, deps) {
     deps = deps || {};
-    var qrcode = deps.qrcode || root.qrcode, drawMarker = deps.drawMarker || root.drawMarker;
+    var qrcode = deps.qrcode || root.qrcode;
     canvas.width = W; canvas.height = H;
     var ctx = canvas.getContext('2d');
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
     ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
-    var FONT = 'Arial, Helvetica, sans-serif';
+    var FONT = 'Arial, Helvetica, sans-serif', cx = W / 2;
 
-    // 1. the marker: exactly 15 cm wide, with a white margin all around
-    var M = Math.round(15 * CM), mx = Math.round((W - M) / 2), my = Math.round(3 * CM);
-    drawMarker(ctx, opts.markerId, mx, my, M);
+    // 1. title
+    ctx.fillStyle = '#111'; ctx.font = 'bold 128px ' + FONT;
+    var lines = wrapLines(ctx, opts.title, W - 2 * 354, 3), y = 520;
+    for (var i = 0; i < lines.length; i++) { ctx.fillText(lines[i], cx, y); y += 150; }
 
-    // 2. small triangle under the marker: the model faces this edge
-    var cx = W / 2, ty = my + M + 70;
-    ctx.fillStyle = '#000'; ctx.beginPath(); ctx.moveTo(cx - 45, ty); ctx.lineTo(cx + 45, ty); ctx.lineTo(cx, ty + 75); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = '#777'; ctx.font = '36px ' + FONT; ctx.fillText('The model faces this edge', cx, ty + 150);
-
-    // 3. title
-    ctx.fillStyle = '#111'; ctx.font = 'bold 88px ' + FONT;
-    var lines = wrapLines(ctx, opts.title, W - 2 * Math.round(3 * CM), 2), y = ty + 330;
-    for (var i = 0; i < lines.length; i++) { ctx.fillText(lines[i], cx, y); y += 104; }
-
-    // 4. QR code (left) and a short instruction (right)
+    // 2. the QR code, big, with a white margin
     var q = qrcode(0, 'M'); q.addData(opts.link); q.make();
-    var n = q.getModuleCount(), quiet = 4, QR = 640, mod = Math.floor(QR / (n + 2 * quiet)), side = mod * (n + 2 * quiet);
-    var blockW = side + 90 + 800, qx = Math.round((W - blockW) / 2), qy = Math.max(y + 40, 2700);
+    var n = q.getModuleCount(), quiet = 4, QR = 1400, mod = Math.floor(QR / (n + 2 * quiet)), side = mod * (n + 2 * quiet);
+    var qx = Math.round((W - side) / 2), qy = Math.max(y + 60, 1100);
     ctx.fillStyle = '#fff'; ctx.fillRect(qx, qy, side, side);
     ctx.fillStyle = '#000';
     for (var r = 0; r < n; r++) for (var c = 0; c < n; c++) if (q.isDark(r, c)) ctx.fillRect(qx + (c + quiet) * mod, qy + (r + quiet) * mod, mod, mod);
-    ctx.textAlign = 'left'; var tx = qx + side + 90;
-    ctx.fillStyle = '#111'; ctx.font = 'bold 66px ' + FONT; ctx.fillText('Scan to open', tx, qy + side / 2 - 40);
-    ctx.fillStyle = '#444'; ctx.font = '46px ' + FONT;
-    ctx.fillText('then point your phone', tx, qy + side / 2 + 40); ctx.fillText('at the marker above.', tx, qy + side / 2 + 100);
 
-    // 5. brand
-    ctx.textAlign = 'center'; ctx.fillStyle = '#aaa'; ctx.font = '40px ' + FONT; ctx.fillText('Sankofa AR', cx, H - 120);
-    return { markerBox: [mx, my, M], qrBox: [qx, qy, side] };
+    // 3. what to do
+    var ty = qy + side + 170;
+    ctx.fillStyle = '#111'; ctx.font = 'bold 104px ' + FONT; ctx.fillText('Scan to view in AR', cx, ty);
+    ctx.fillStyle = '#555'; ctx.font = '58px ' + FONT; ctx.fillText('Point your phone camera at the code.', cx, ty + 100);
+    ctx.fillStyle = '#999'; ctx.font = '34px ' + FONT;
+    var link = lines && String(opts.link);
+    while (link.length > 20 && ctx.measureText(link).width > W - 2 * 300) link = link.slice(0, -2);
+    ctx.fillText(link === String(opts.link) ? link : link + '...', cx, ty + 190);
+
+    // 4. brand
+    ctx.fillStyle = '#aaa'; ctx.font = '40px ' + FONT; ctx.fillText('Sankofa AR', cx, H - 120);
+    return { qrBox: [qx, qy, side], bottom: ty + 190 };
   }
 
   root.renderCard = renderCard; root.CARD_SIZE = { w: W, h: H };

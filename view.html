@@ -2,135 +2,83 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sankofa AR</title>
-<script src="lib/aframe.min.js"></script>
-<script src="lib/aframe-ar.js"></script>
-<script src="lib/supabase.js"></script>
-<script src="config.js"></script>
-<script src="fit.js"></script>
+<script type="module" src="https://cdn.jsdelivr.net/npm/@google/model-viewer@3.5.0/dist/model-viewer.min.js"></script>
 <style>
-  html { background: #000; }
-  body { background: transparent; }
-  html, body { margin: 0; height: 100%; overflow: hidden; font-family: Arial, sans-serif; touch-action: none; -webkit-user-select: none; user-select: none; }
-  #hint { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 12px); left: 12px; right: 12px; z-index: 10; text-align: center;
-    color: #fff; background: rgba(0,0,0,.6); border-radius: 12px; padding: 10px; font-size: 15px; pointer-events: none; }
-  #hint.found { background: rgba(0,120,40,.7); }
-  #hint.bad { background: rgba(160,20,20,.85); }
-  #bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: none; justify-content: center; align-items: center; gap: 12px;
-    padding: 10px 12px calc(env(safe-area-inset-bottom, 0px) + 12px); background: rgba(0,0,0,.55); }
-  #bar button { background: #ff8800; color: #fff; border: 0; border-radius: 22px; min-width: 56px; height: 44px; font-size: 22px; padding: 0 16px; }
-  #bar span { color: #fff; font-size: 13px; }
-  .arjs-loader { background: rgba(0,0,0,.85); }
-  video { object-fit: cover; }
+  :root { --o: #ff8800; --ink: #222; --mut: #777; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Arial, sans-serif; background: #f6f6f4; color: var(--ink); }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 10px; background: #fff; border-bottom: 1px solid #ececec; }
+  .brand { font-weight: 700; font-size: 19px; color: var(--ink); text-decoration: none; }
+  .brand b { color: var(--o); }
+  main { max-width: 720px; margin: 0 auto; padding: 16px 16px 6px; }
+  h1 { font-size: 22px; margin: 4px 2px 12px; text-align: center; word-break: break-word; }
+  .stage { background: linear-gradient(#f1f0ed, #e3e1dc); border-radius: 18px; overflow: hidden; }
+  model-viewer { display: block; width: 100%; height: min(58vh, 520px); background: transparent; --poster-color: transparent; }
+  .actions { display: flex; margin: 14px 0 6px; }
+  .btn { flex: 1; text-align: center; border-radius: 26px; padding: 15px 14px; font-size: 17px; font-family: inherit; border: 2px solid var(--o); cursor: pointer; background: var(--o); color: #fff; }
+  .btn:disabled { opacity: .5; cursor: default; }
+  #note { margin: 10px 0 0; min-height: 20px; font-size: 14px; color: #5c4400; text-align: center; }
+  #note:empty { display: none; }
+  #note button { margin-left: 4px; background: var(--o); color: #fff; border: 0; border-radius: 16px; padding: 7px 14px; font-size: 14px; font-family: inherit; }
+  #problem { text-align: center; font-size: 16px; color: #b00020; padding: 40px 10px; }
+  footer { max-width: 720px; margin: 0 auto; padding: 14px 16px 30px; text-align: center; font-size: 12px; color: var(--mut); }
+  footer a { color: var(--mut); }
+  [hidden] { display: none !important; }
 </style>
 </head>
 <body>
-<div id="hint">Loading...</div>
-<div id="bar">
-  <button id="smaller" aria-label="Smaller">&minus;</button>
-  <button id="bigger" aria-label="Bigger">+</button>
-  <button id="turn" aria-label="Turn">&#8635;</button>
-  <span id="pct">100%</span>
-</div>
+<header class="top"><a class="brand" href="./">Sankofa <b>AR</b></a></header>
 
+<main>
+  <p id="problem" hidden></p>
+  <div id="view" hidden>
+    <h1 id="title"></h1>
+    <div class="stage">
+      <model-viewer id="mv" alt="3D model"
+        ar ar-modes="webxr scene-viewer quick-look" ar-placement="floor" ar-scale="auto"
+        camera-controls auto-rotate shadow-intensity="1" interaction-prompt="none">
+        <button slot="ar-button" style="display:none" aria-hidden="true"></button>
+      </model-viewer>
+    </div>
+    <div class="actions"><button id="go" class="btn" type="button" disabled>Getting ready...</button></div>
+    <div id="note"></div>
+  </div>
+</main>
+<footer>Made with <a href="./">Sankofa AR</a></footer>
+
+<script src="lib/supabase.js"></script>
+<script src="config.js"></script>
+<script src="arlaunch.js"></script>
 <script>
-  const hint = document.getElementById('hint');
-  function say(text, cls) { hint.textContent = text; hint.className = cls || ''; }
-
+  const $ = (id) => document.getElementById(id);
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const id = new URLSearchParams(location.search).get('id');
-  const TARGET = 2;               // the biggest side of the model = 2 marker widths (like the 30 cm doll on the 15 cm marker)
-  let loaded = false, k = 1, yaw = 0, fit = null, sizeFactor = 1, model = null, spin = null;
 
-  const clamp = (v) => Math.min(Math.max(v, 0.2), 6);
-  function apply() {
-    if (!model) return;
-    if (fit) {
-      const s = fit.s * sizeFactor * k;
-      model.object3D.scale.set(s, s, s);
-      model.object3D.position.set(-fit.cx * s, -fit.minY * s, -fit.cz * s);
-    }
-    spin.setAttribute('rotation', '0 ' + yaw + ' 0');
-    document.getElementById('pct').textContent = Math.round(k * 100) + '%';
-  }
+  function problem(text) { $('problem').textContent = text; $('problem').hidden = false; $('view').hidden = true; }
 
   async function start() {
-    if (!id || !UUID.test(id)) return say('This AR link is not valid.', 'bad');
+    if (!id || !UUID.test(id)) return problem('This AR link is not valid.');
     const sb = window.supabase.createClient(window.SB_URL, window.SB_KEY);
     let exp;
     try {
       const { data, error } = await sb.rpc('get_experience', { p_id: id });
       if (error) throw error;
       exp = data && data[0];
-    } catch (e) { return say('Could not load this AR. Check your internet and try again.', 'bad'); }
-    if (!exp) return say('This AR is not available. The owner may have paused or deleted it.', 'bad');
+    } catch (e) { return problem('Could not load this AR. Check your internet and try again.'); }
+    if (!exp) return problem('This AR is not available. The owner may have paused or deleted it.');
 
     document.title = exp.title + ' - Sankofa AR';
-    sizeFactor = Number(exp.size_factor) || 1;
-    const markerId = parseInt(exp.marker_id, 10);
+    $('title').textContent = exp.title;
+    $('view').hidden = false;
+    const mv = $('mv');
+    const ar = ArLaunch.attach({ mv: mv, button: $('go'), note: $('note') });
+    ar.modelChanged();
     const url = window.SB_URL + '/storage/v1/object/public/models/' + String(exp.model_path).split('/').map(encodeURIComponent).join('/');
-
-    document.body.insertAdjacentHTML('afterbegin',
-      '<a-scene embedded vr-mode-ui="enabled: false" renderer="alpha: true; antialias: true"' +
-      ' arjs="sourceType: webcam; trackingMethod: best; detectionMode: mono_and_matrix; matrixCodeType: 3x3; debugUIEnabled: false; cameraParametersUrl: lib/camera_para.dat; maxDetectionRate: 60;">' +
-      '<a-marker id="marker" type="barcode" value="' + markerId + '" smooth="true" smoothCount="8" smoothTolerance="0.01" smoothThreshold="4">' +
-      '<a-entity id="spin"><a-entity id="model"></a-entity></a-entity></a-marker><a-entity camera></a-entity></a-scene>');
-    document.getElementById('bar').style.display = 'flex';
-
-    model = document.getElementById('model'); spin = document.getElementById('spin');
-    const marker = document.getElementById('marker');
-    const inApp = /FBAN|FBAV|Instagram|Snapchat|TikTok|musical_ly/i.test(navigator.userAgent);
-    const intro = exp.title + '. ' + (inApp ? 'If the camera does not start, open this link in Safari or Chrome.' : 'Allow the camera, then point it at the printed marker.');
-    say(intro);
-
-    model.addEventListener('model-loaded', () => {
-      const mesh = model.getObject3D('mesh');
-      fit = mesh ? window.computeFit(AFRAME.THREE, model.object3D, mesh, TARGET) : null;
-      apply();
-      loaded = true; if (hint.classList.contains('found')) say('Marker found. Walk around to look at the model.', 'found');
-    });
-    model.addEventListener('model-error', () => say('Could not load this model.', 'bad'));
-    marker.addEventListener('markerFound', () => say(loaded ? 'Marker found. Walk around to look at the model.' : 'Marker found. Loading the model...', 'found'));
-    marker.addEventListener('markerLost', () => say('Marker lost. Point the camera back at the printed marker.'));
-
-    // ---- camera start-up help ----
-    // Some phones leave the camera picture paused/black after you allow it, and the AR library hides its error in black text on a black page.
-      let camFailed = false;
-    const camVideo = () => document.getElementById('arjs-video') || document.querySelector('video');
-    function wakeCamera() {
-      const v = camVideo();
-      if (v && v.srcObject) { v.muted = true; v.setAttribute('playsinline', ''); if (v.paused) v.play().catch(() => {}); }
-    }
-    addEventListener('camera-init', () => [0, 300, 1000, 2500].forEach((t) => setTimeout(wakeCamera, t)));
-    addEventListener('touchstart', wakeCamera, { passive: true });
-    addEventListener('click', wakeCamera);
-    addEventListener('camera-error', () => { camFailed = true; setTimeout(() => {
-      const p = document.getElementById('error-popup');
-      const name = p && (p.textContent.match(/Name:\s*(\S+)/) || [])[1];
-      if (p) p.style.display = 'none';
-      say('Camera error' + (name ? ': ' + name : '') + '. Close other apps or tabs using the camera, then reload.', 'bad');
-    }, 1500); });
-    setTimeout(() => {
-      const v = camVideo();
-      if (!camFailed && (!v || !v.videoWidth || v.paused)) say('Camera not showing. Tap the screen once. If it stays black, close other apps or tabs using the camera and reload. In WhatsApp, Instagram or Facebook, open the link in Safari or Chrome.', 'bad');
-    }, 8000);
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) say('This browser cannot use the camera. On iPhone open this link in Safari.', 'bad');
-    model.setAttribute('gltf-model', 'url(' + url + ')');
+    mv.setAttribute('alt', exp.title);
+    mv.setAttribute('src', url);
   }
-
-  document.getElementById('bigger').onclick = () => { k = clamp(k * 1.15); apply(); };
-  document.getElementById('smaller').onclick = () => { k = clamp(k / 1.15); apply(); };
-  document.getElementById('turn').onclick = () => { yaw = (yaw + 45) % 360; apply(); };
-
-  // pinch with two fingers to resize
-  let d0 = null, k0 = 1;
-  const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
-  addEventListener('touchstart', (e) => { if (e.touches.length === 2) { d0 = dist(e.touches); k0 = k; } }, { passive: false });
-  addEventListener('touchmove', (e) => { if (e.touches.length === 2 && d0) { e.preventDefault(); k = clamp(k0 * dist(e.touches) / d0); apply(); } }, { passive: false });
-  addEventListener('touchend', (e) => { if (e.touches.length < 2) d0 = null; });
-  document.addEventListener('gesturestart', (e) => e.preventDefault());
-
   start();
 </script>
 </body>

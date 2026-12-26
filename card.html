@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sankofa AR card</title>
+<title>Sankofa AR share card</title>
 <style>
   * { box-sizing: border-box; }
   body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Arial, sans-serif; background: #f6f6f4; color: #222; }
@@ -44,14 +44,12 @@
     <button id="download" class="btn primary" type="button">Download</button>
     <button id="print" class="btn" type="button">Print</button>
   </div>
-  <p class="hint" id="hint" hidden>Print at 100% size, so the black square measures 15 cm.</p>
 </main>
 <div id="printArea"></div>
 
 <script src="lib/supabase.js"></script>
 <script src="lib/qrcode.js"></script>
 <script src="config.js"></script>
-<script src="markers.js"></script>
 <script src="cardrender.js"></script>
 <script>
   const $ = (id) => document.getElementById(id);
@@ -75,10 +73,10 @@
     title = exp.title;
     const link = new URL('view.html?id=' + id, location.href).href;
     const canvas = $('preview');
-    try { window.renderCard(canvas, { title: exp.title, link: link, markerId: parseInt(exp.marker_id, 10) }); }
+    try { window.renderCard(canvas, { title: exp.title, link: link }); }
     catch (e) { return fail('Could not draw the card.'); }
     $('msg').textContent = exp.title; $('msg').className = '';
-    canvas.hidden = false; $('actions').hidden = false; $('hint').hidden = false;
+    canvas.hidden = false; $('actions').hidden = false;
   }
 
   $('download').onclick = () => {
